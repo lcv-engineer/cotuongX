@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cotuongX Live Session</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <main class="shell">
+    <section class="topbar">
+      <div>
+        <p class="eyebrow">cotuongX physical board viewer</p>
+        <h1>Session <span id="sessionTitle">demo</span></h1>
+      </div>
+      <div class="actions">
+        <button id="copyLinkBtn" title="Copy viewer link" aria-label="Copy viewer link">
+          <span aria-hidden="true">↗</span>
+        </button>
+        <button id="resetBtn" title="Reset board" aria-label="Reset board">
+          <span aria-hidden="true">↺</span>
+        </button>
+        <button id="demoBtn" class="primary" title="Play next demo move">
+          <span aria-hidden="true">▶</span>
+          Demo move
+        </button>
+      </div>
+    </section>
+
+    <section class="status-strip" aria-live="polite">
+      <div>
+        <span class="label">Live</span>
+        <strong id="liveStatus">connecting</strong>
+      </div>
+      <div>
+        <span class="label">Turn</span>
+        <strong id="turnStatus">player</strong>
+      </div>
+      <div>
+        <span class="label">Last motion</span>
+        <strong id="lastMotion">none</strong>
+      </div>
+      <div>
+        <span class="label">Mode</span>
+        <strong>human vs AI</strong>
+      </div>
+    </section>
+
+    <section class="workspace">
+      <aside class="panel">
+        <div class="panel-head">
+          <h2>View</h2>
+          <p>Watch the same physical session from either side.</p>
+        </div>
+        <div class="segmented" role="tablist" aria-label="Perspective">
+          <button class="active" data-perspective="player">Player</button>
+          <button data-perspective="ai">AI</button>
+        </div>
+        <div class="mini-map" id="miniMap" aria-label="Captured pieces"></div>
+        <div class="panel-head compact">
+          <h2>Motion Path</h2>
+          <p id="motionPathText">Waiting for movement data.</p>
+        </div>
+      </aside>
+
+      <section class="board-wrap" aria-label="Xiangqi board visualization">
+        <div class="board-frame">
+          <div class="board" id="board"></div>
+          <div class="river">楚河　　漢界</div>
+          <div class="ghost-piece hidden" id="ghostPiece"></div>
+        </div>
+      </section>
+
+      <aside class="panel timeline-panel">
+        <div class="panel-head">
+          <h2>Timeline</h2>
+          <p>Human moves, AI choices, captures and robot path.</p>
+        </div>
+        <ol class="timeline" id="timeline"></ol>
+      </aside>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
