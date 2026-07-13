@@ -53,6 +53,8 @@ button:active { transform: scale(0.97); }
 .primary { background: var(--blue); color: white; border-color: transparent; }
 .primary:hover { background: #1a5f78; }
 
+@keyframes spin { to { transform: rotate(360deg); } }
+
 /* ── Shell / layout ──────────────────────────────────────────────────── */
 .shell {
   width: min(1480px, calc(100vw - 32px));

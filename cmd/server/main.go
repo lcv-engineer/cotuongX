@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math/rand"
 	"net/http"
 	"os"
 	"os/signal"
@@ -55,6 +56,7 @@ type Session struct {
 	PlayerSide string    `json:"player_side"`
 	AISide     string    `json:"ai_side"`
 	Winner     string    `json:"winner,omitempty"`
+	AutoAI     bool      `json:"auto_ai"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
 	Pieces     []Piece   `json:"pieces"`
@@ -349,6 +351,10 @@ func (a *App) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 		a.handleEvents(w, r, sessionID)
 	case r.Method == http.MethodGet && action == "legal-moves":
 		a.handleLegalMoves(w, r, sessionID)
+	case r.Method == http.MethodPost && action == "ai-move":
+		a.handleAIMove(w, r, sessionID)
+	case r.Method == http.MethodPost && action == "hardware":
+		a.handleHardware(w, r, sessionID)
 	default:
 		writeError(w, http.StatusNotFound, "route not found")
 	}
@@ -452,6 +458,100 @@ func (a *App) handleLegalMoves(w http.ResponseWriter, r *http.Request, sessionID
 		"piece_id":    pieceID,
 		"legal_moves": moves,
 	})
+}
+
+// handleAIMove picks a random legal move for the AI side and applies it.
+// POST /api/sessions/:id/ai-move
+func (a *App) handleAIMove(w http.ResponseWriter, r *http.Request, sessionID string) {
+	a.store.UpsertDemo(sessionID)
+	session, ok := a.store.Get(sessionID)
+	if !ok {
+		writeError(w, http.StatusNotFound, "session not found")
+		return
+	}
+	if session.Status == "checkmate" || session.Status == "stalemate" {
+		writeError(w, http.StatusConflict, "game is already over")
+		return
+	}
+
+	aiSide := session.AISide
+	// Collect all live AI pieces that have legal moves.
+	type candidate struct {
+		piece *Piece
+		moves []Cell
+	}
+	var candidates []candidate
+	for i := range session.Pieces {
+		p := &session.Pieces[i]
+		if !p.Alive || p.Side != aiSide {
+			continue
+		}
+		lm := LegalMoves(session, p)
+		if len(lm) > 0 {
+			// Make a copy so the pointer stays valid after iteration.
+			pc := *p
+			candidates = append(candidates, candidate{piece: &pc, moves: lm})
+		}
+	}
+	if len(candidates) == 0 {
+		writeError(w, http.StatusConflict, "AI has no legal moves")
+		return
+	}
+
+	// Randomly pick a piece and then a random destination.
+	c := candidates[rand.Intn(len(candidates))]
+	to := c.moves[rand.Intn(len(c.moves))]
+	req := MoveRequest{
+		Actor:   "ai",
+		PieceID: c.piece.ID,
+		From:    Cell{X: c.piece.X, Y: c.piece.Y},
+		To:      to,
+		Note:    "AI random move",
+	}
+	result, err := a.store.ApplyMove(sessionID, req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+// handleHardware ingests a sensor-confirmed move from a physical board.
+// POST /api/sessions/:id/hardware
+//
+// Body is identical to the regular moves endpoint; the actor is always
+// inferred from the current turn so the physical board does not need to
+// know about player/AI roles.
+//
+// On success the response additionally includes a "next_actor" field so
+// the board firmware can light up the correct side's indicator LED.
+func (a *App) handleHardware(w http.ResponseWriter, r *http.Request, sessionID string) {
+	var req MoveRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	// Physical board does not need to specify actor; server infers from turn.
+	session, err := a.store.ApplyMove(sessionID, req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"session":    session,
+		"next_actor": session.Turn,
+	})
+}
+
+// SetAutoAI toggles whether the server automatically plays AI moves after
+// each player move.  This is stored in the session so the SSE stream can
+// signal the front-end.
+func (s *Store) SetAutoAI(sessionID string, enabled bool) {
+	s.mu.Lock()
+	if sess, ok := s.sessions[sessionID]; ok {
+		sess.AutoAI = enabled
+	}
+	s.mu.Unlock()
 }
 
 func applyMoveLocked(session *Session, req MoveRequest) (Move, error) {

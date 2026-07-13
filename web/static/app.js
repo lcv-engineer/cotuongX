@@ -11,6 +11,7 @@ const state = {
   selectedPiece: null,   // { id, side, kind, label } of clicked piece
   legalMoves: [],        // Cell[] from /legal-moves
   gameOver: false,
+  aiThinking: false,     // true while waiting for /ai-move response
 };
 
 // ---------------------------------------------------------------------------
@@ -28,6 +29,7 @@ const els = {
   miniMap:        document.querySelector("#miniMap"),
   motionPathText: document.querySelector("#motionPathText"),
   demoBtn:        document.querySelector("#demoBtn"),
+  aiMoveBtn:      document.querySelector("#aiMoveBtn"),
   resetBtn:       document.querySelector("#resetBtn"),
   copyLinkBtn:    document.querySelector("#copyLinkBtn"),
   sessionsBtn:    document.querySelector("#sessionsBtn"),
@@ -433,6 +435,28 @@ els.modalResetBtn.addEventListener("click", async () => {
 
 els.modalCloseBtn.addEventListener("click", () => {
   els.gameOverModal.classList.remove("visible");
+});
+
+els.aiMoveBtn.addEventListener("click", async () => {
+  if (state.aiThinking) return;
+  state.aiThinking = true;
+  els.aiMoveBtn.disabled = true;
+  els.aiMoveBtn.innerHTML = '<span aria-hidden="true" style="animation:spin 0.8s linear infinite;display:inline-block">⟳</span> Thinking…';
+  try {
+    const res = await fetch(
+      `/api/sessions/${encodeURIComponent(sessionID)}/ai-move`,
+      { method: "POST" }
+    );
+    if (!res.ok) {
+      const err = await res.json();
+      console.warn("AI move failed:", err.error);
+    }
+    // SSE stream will update the board automatically.
+  } catch (_) { /* ignore */ } finally {
+    state.aiThinking = false;
+    els.aiMoveBtn.disabled = false;
+    els.aiMoveBtn.innerHTML = '<span aria-hidden="true">🤖</span> AI Move';
+  }
 });
 
 // ---------------------------------------------------------------------------
