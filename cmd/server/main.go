@@ -201,6 +201,34 @@ func (s *Store) broadcastSession(sessionID string) {
 	}
 }
 
+// SessionSummary is a lightweight view of a session for the list endpoint.
+type SessionSummary struct {
+	ID        string    `json:"id"`
+	Status    string    `json:"status"`
+	Turn      string    `json:"turn"`
+	MoveCount int       `json:"move_count"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Winner    string    `json:"winner,omitempty"`
+}
+
+// List returns a summary of every session ordered by most-recently updated.
+func (s *Store) List() []SessionSummary {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]SessionSummary, 0, len(s.sessions))
+	for _, sess := range s.sessions {
+		out = append(out, SessionSummary{
+			ID:        sess.ID,
+			Status:    sess.Status,
+			Turn:      sess.Turn,
+			MoveCount: len(sess.Moves),
+			UpdatedAt: sess.UpdatedAt,
+			Winner:    sess.Winner,
+		})
+	}
+	return out
+}
+
 type MoveRequest struct {
 	Actor   string `json:"actor"`
 	From    Cell   `json:"from"`
@@ -217,6 +245,7 @@ func main() {
 	app := &App{store: store}
 	mux.HandleFunc("/", app.handleHome)
 	mux.HandleFunc("/view", app.handleView)
+	mux.HandleFunc("/sessions", app.handleSessionsPage)
 	mux.HandleFunc("/api/sessions", app.handleSessions)
 	mux.HandleFunc("/api/sessions/", app.handleSessionByID)
 	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("web/static"))))
@@ -257,16 +286,25 @@ func (a *App) handleView(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, filepath.Join("web", "static", "index.html"))
 }
 
+func (a *App) handleSessionsPage(w http.ResponseWriter, r *http.Request) {
+	http.ServeFile(w, r, filepath.Join("web", "static", "sessions.html"))
+}
+
 func (a *App) handleSessions(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
+	switch r.Method {
+	case http.MethodPost:
+		// Create / reset a session.
+		id := strings.TrimSpace(r.URL.Query().Get("session_id"))
+		if id == "" {
+			id = fmt.Sprintf("session-%d", time.Now().Unix())
+		}
+		writeJSON(w, http.StatusCreated, a.store.Reset(id))
+	case http.MethodGet:
+		// List all active sessions (summary only).
+		writeJSON(w, http.StatusOK, a.store.List())
+	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
 	}
-	id := strings.TrimSpace(r.URL.Query().Get("session_id"))
-	if id == "" {
-		id = fmt.Sprintf("session-%d", time.Now().Unix())
-	}
-	writeJSON(w, http.StatusCreated, a.store.Reset(id))
 }
 
 func (a *App) handleSessionByID(w http.ResponseWriter, r *http.Request) {
