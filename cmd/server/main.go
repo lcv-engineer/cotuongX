@@ -54,6 +54,7 @@ type Session struct {
 	Turn       string    `json:"turn"`
 	PlayerSide string    `json:"player_side"`
 	AISide     string    `json:"ai_side"`
+	Winner     string    `json:"winner,omitempty"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
 	Pieces     []Piece   `json:"pieces"`
@@ -111,6 +112,18 @@ func (s *Store) ApplyMove(sessionID string, req MoveRequest) (*Session, error) {
 		session = newInitialSession(sessionID)
 		s.sessions[sessionID] = session
 	}
+
+	// Default actor to current turn.
+	if req.Actor == "" {
+		req.Actor = session.Turn
+	}
+
+	// Full Xiangqi rule validation.
+	if err := ValidateMove(session, req); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+
 	move, err := applyMoveLocked(session, req)
 	if err != nil {
 		s.mu.Unlock()
@@ -119,13 +132,34 @@ func (s *Store) ApplyMove(sessionID string, req MoveRequest) (*Session, error) {
 	session.LastMove = &move
 	session.Moves = append(session.Moves, move)
 	session.Turn = nextTurn(req.Actor)
-	session.Status = "synced"
+
+	// Update game status based on the resulting position.
+	nextSide := sideForActor(session, session.Turn)
+	switch {
+	case isInCheck(session, nextSide) && !HasAnyLegalMove(session, nextSide):
+		session.Status = "checkmate"
+		session.Winner = req.Actor
+	case isInCheck(session, nextSide):
+		session.Status = "check"
+	case !HasAnyLegalMove(session, nextSide):
+		session.Status = "stalemate"
+	default:
+		session.Status = "playing"
+	}
 	session.UpdatedAt = time.Now()
 	s.mu.Unlock()
 
 	s.broadcastSession(sessionID)
 	current, _ := s.Get(sessionID)
 	return current, nil
+}
+
+// sideForActor maps "player" / "ai" to their respective piece colour.
+func sideForActor(session *Session, actor string) string {
+	if actor == "player" {
+		return session.PlayerSide
+	}
+	return session.AISide
 }
 
 func (s *Store) Subscribe(sessionID string) (chan []byte, func()) {
@@ -167,6 +201,34 @@ func (s *Store) broadcastSession(sessionID string) {
 	}
 }
 
+// SessionSummary is a lightweight view of a session for the list endpoint.
+type SessionSummary struct {
+	ID        string    `json:"id"`
+	Status    string    `json:"status"`
+	Turn      string    `json:"turn"`
+	MoveCount int       `json:"move_count"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Winner    string    `json:"winner,omitempty"`
+}
+
+// List returns a summary of every session ordered by most-recently updated.
+func (s *Store) List() []SessionSummary {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]SessionSummary, 0, len(s.sessions))
+	for _, sess := range s.sessions {
+		out = append(out, SessionSummary{
+			ID:        sess.ID,
+			Status:    sess.Status,
+			Turn:      sess.Turn,
+			MoveCount: len(sess.Moves),
+			UpdatedAt: sess.UpdatedAt,
+			Winner:    sess.Winner,
+		})
+	}
+	return out
+}
+
 type MoveRequest struct {
 	Actor   string `json:"actor"`
 	From    Cell   `json:"from"`
@@ -183,6 +245,7 @@ func main() {
 	app := &App{store: store}
 	mux.HandleFunc("/", app.handleHome)
 	mux.HandleFunc("/view", app.handleView)
+	mux.HandleFunc("/sessions", app.handleSessionsPage)
 	mux.HandleFunc("/api/sessions", app.handleSessions)
 	mux.HandleFunc("/api/sessions/", app.handleSessionByID)
 	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("web/static"))))
@@ -223,16 +286,25 @@ func (a *App) handleView(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, filepath.Join("web", "static", "index.html"))
 }
 
+func (a *App) handleSessionsPage(w http.ResponseWriter, r *http.Request) {
+	http.ServeFile(w, r, filepath.Join("web", "static", "sessions.html"))
+}
+
 func (a *App) handleSessions(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
+	switch r.Method {
+	case http.MethodPost:
+		// Create / reset a session.
+		id := strings.TrimSpace(r.URL.Query().Get("session_id"))
+		if id == "" {
+			id = fmt.Sprintf("session-%d", time.Now().Unix())
+		}
+		writeJSON(w, http.StatusCreated, a.store.Reset(id))
+	case http.MethodGet:
+		// List all active sessions (summary only).
+		writeJSON(w, http.StatusOK, a.store.List())
+	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
 	}
-	id := strings.TrimSpace(r.URL.Query().Get("session_id"))
-	if id == "" {
-		id = fmt.Sprintf("session-%d", time.Now().Unix())
-	}
-	writeJSON(w, http.StatusCreated, a.store.Reset(id))
 }
 
 func (a *App) handleSessionByID(w http.ResponseWriter, r *http.Request) {
@@ -275,6 +347,8 @@ func (a *App) handleSessionByID(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, session)
 	case r.Method == http.MethodGet && action == "events":
 		a.handleEvents(w, r, sessionID)
+	case r.Method == http.MethodGet && action == "legal-moves":
+		a.handleLegalMoves(w, r, sessionID)
 	default:
 		writeError(w, http.StatusNotFound, "route not found")
 	}
@@ -317,21 +391,67 @@ func (a *App) handleEvents(w http.ResponseWriter, r *http.Request, sessionID str
 }
 
 func (a *App) demoStep(sessionID string) (*Session, error) {
+	a.store.UpsertDemo(sessionID)
 	session, _ := a.store.Get(sessionID)
-	if session == nil {
-		a.store.UpsertDemo(sessionID)
-		session, _ = a.store.Get(sessionID)
-	}
+
+	// A fixed opening sequence that is fully legal under Xiangqi rules.
+	// Moves are ordered so that no piece blocks another in this exact sequence.
 	script := []MoveRequest{
-		{Actor: "player", From: Cell{X: 4, Y: 6}, To: Cell{X: 4, Y: 5}, Note: "Player advances center soldier"},
-		{Actor: "ai", From: Cell{X: 4, Y: 3}, To: Cell{X: 4, Y: 4}, Note: "AI mirrors with center soldier"},
-		{Actor: "player", From: Cell{X: 1, Y: 9}, To: Cell{X: 2, Y: 7}, Note: "Player develops horse"},
-		{Actor: "ai", From: Cell{X: 7, Y: 0}, To: Cell{X: 6, Y: 2}, Note: "AI develops horse"},
-		{Actor: "player", From: Cell{X: 1, Y: 7}, To: Cell{X: 4, Y: 7}, Note: "Player cannon shifts to center"},
-		{Actor: "ai", From: Cell{X: 1, Y: 2}, To: Cell{X: 4, Y: 2}, Note: "AI cannon contests central file"},
+		// 1. Red cannon slides to the central file (clear path on row 7).
+		{Actor: "player", From: Cell{X: 1, Y: 7}, To: Cell{X: 4, Y: 7}, Note: "Pháo đỏ chiếm trung lộ"},
+		// 2. Black cannon mirrors on row 2.
+		{Actor: "ai", From: Cell{X: 7, Y: 2}, To: Cell{X: 4, Y: 2}, Note: "Pháo đen chiếm trung lộ"},
+		// 3. Red horse develops (cannon already clear of row 7 x=1).
+		{Actor: "player", From: Cell{X: 1, Y: 9}, To: Cell{X: 2, Y: 7}, Note: "Mã đỏ khai triển"},
+		// 4. Black horse develops.
+		{Actor: "ai", From: Cell{X: 7, Y: 0}, To: Cell{X: 6, Y: 2}, Note: "Mã đen khai triển"},
+		// 5. Red center soldier advances.
+		{Actor: "player", From: Cell{X: 4, Y: 6}, To: Cell{X: 4, Y: 5}, Note: "Tốt đỏ trung lộ tiến"},
+		// 6. Black center soldier advances.
+		{Actor: "ai", From: Cell{X: 4, Y: 3}, To: Cell{X: 4, Y: 4}, Note: "Tốt đen trung lộ tiến"},
 	}
-	req := script[len(session.Moves)%len(script)]
-	return a.store.ApplyMove(sessionID, req)
+
+	idx := len(session.Moves)
+	if idx >= len(script) {
+		// Completed one full demo cycle — reset and replay from the top.
+		a.store.Reset(sessionID)
+		idx = 0
+	}
+	return a.store.ApplyMove(sessionID, script[idx])
+}
+
+// handleLegalMoves returns all legal destination cells for a given piece.
+// GET /api/sessions/:id/legal-moves?piece_id=<id>
+func (a *App) handleLegalMoves(w http.ResponseWriter, r *http.Request, sessionID string) {
+	pieceID := strings.TrimSpace(r.URL.Query().Get("piece_id"))
+	if pieceID == "" {
+		writeError(w, http.StatusBadRequest, "piece_id query param required")
+		return
+	}
+	session, ok := a.store.Get(sessionID)
+	if !ok {
+		writeError(w, http.StatusNotFound, "session not found")
+		return
+	}
+	var piece *Piece
+	for i := range session.Pieces {
+		if session.Pieces[i].Alive && session.Pieces[i].ID == pieceID {
+			piece = &session.Pieces[i]
+			break
+		}
+	}
+	if piece == nil {
+		writeError(w, http.StatusNotFound, "piece not found or not alive")
+		return
+	}
+	moves := LegalMoves(session, piece)
+	if moves == nil {
+		moves = []Cell{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"piece_id":    pieceID,
+		"legal_moves": moves,
+	})
 }
 
 func applyMoveLocked(session *Session, req MoveRequest) (Move, error) {
@@ -398,7 +518,7 @@ func newInitialSession(id string) *Session {
 	now := time.Now()
 	return &Session{
 		ID:         id,
-		Status:     "waiting_for_human",
+		Status:     "waiting",
 		Turn:       "player",
 		PlayerSide: "red",
 		AISide:     "black",

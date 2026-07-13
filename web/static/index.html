@@ -4,16 +4,36 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>cotuongX Live Session</title>
+  <meta name="description" content="Live online viewer for the cotuongX smart physical Xiangqi board. Watch moves in real-time from player or AI perspective.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
+  <!-- Game-over modal -->
+  <div class="modal-backdrop" id="gameOverModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal">
+      <span class="modal-icon" id="modalIcon">🏆</span>
+      <h2 id="modalTitle">Ván cờ kết thúc</h2>
+      <p id="modalBody">Chúc mừng người chiến thắng!</p>
+      <div class="modal-actions">
+        <button id="modalResetBtn" class="primary">↺ Ván mới</button>
+        <button id="modalCloseBtn">Xem lại bàn cờ</button>
+      </div>
+    </div>
+  </div>
+
   <main class="shell">
+    <!-- Top bar -->
     <section class="topbar">
       <div>
         <p class="eyebrow">cotuongX physical board viewer</p>
         <h1>Session <span id="sessionTitle">demo</span></h1>
       </div>
       <div class="actions">
+        <button id="sessionsBtn" title="Browse all sessions" aria-label="Browse sessions">
+          <span aria-hidden="true">☰</span> Sessions
+        </button>
         <button id="copyLinkBtn" title="Copy viewer link" aria-label="Copy viewer link">
           <span aria-hidden="true">↗</span>
         </button>
@@ -21,40 +41,45 @@
           <span aria-hidden="true">↺</span>
         </button>
         <button id="demoBtn" class="primary" title="Play next demo move">
-          <span aria-hidden="true">▶</span>
-          Demo move
+          <span aria-hidden="true">▶</span> Demo
         </button>
       </div>
     </section>
 
+    <!-- Check / Stalemate alert banner -->
+    <div class="alert-banner" id="alertBanner" role="alert" aria-live="assertive"></div>
+
+    <!-- Status strip -->
     <section class="status-strip" aria-live="polite">
       <div>
         <span class="label">Live</span>
-        <strong id="liveStatus">connecting</strong>
+        <strong id="liveStatus" data-v="connecting">connecting</strong>
       </div>
       <div>
         <span class="label">Turn</span>
         <strong id="turnStatus">player</strong>
       </div>
       <div>
-        <span class="label">Last motion</span>
+        <span class="label">Last move</span>
         <strong id="lastMotion">none</strong>
       </div>
       <div>
-        <span class="label">Mode</span>
-        <strong>human vs AI</strong>
+        <span class="label">Status</span>
+        <strong id="gameStatus">waiting</strong>
       </div>
     </section>
 
+    <!-- Workspace -->
     <section class="workspace">
+      <!-- Left panel -->
       <aside class="panel">
         <div class="panel-head">
           <h2>View</h2>
-          <p>Watch the same physical session from either side.</p>
+          <p>Watch from either side of the physical board.</p>
         </div>
         <div class="segmented" role="tablist" aria-label="Perspective">
-          <button class="active" data-perspective="player">Player</button>
-          <button data-perspective="ai">AI</button>
+          <button class="active" data-perspective="player" role="tab" aria-selected="true">Player (Red)</button>
+          <button data-perspective="ai" role="tab" aria-selected="false">AI (Black)</button>
         </div>
         <div class="mini-map" id="miniMap" aria-label="Captured pieces"></div>
         <div class="panel-head compact">
@@ -63,14 +88,95 @@
         </div>
       </aside>
 
+      <!-- Board -->
       <section class="board-wrap" aria-label="Xiangqi board visualization">
         <div class="board-frame">
+          <!-- SVG grid overlay: lines, palace diagonals, soldier/cannon dots -->
+          <svg class="board-svg" id="boardSvg" viewBox="0 0 9 10" preserveAspectRatio="none"
+               xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+
+            <!-- Horizontal grid lines -->
+            <g stroke="rgba(93,58,28,0.7)" stroke-width="0.03">
+              <line x1="0" y1="0.5" x2="9" y2="0.5"/>
+              <line x1="0" y1="1.5" x2="9" y2="1.5"/>
+              <line x1="0" y1="2.5" x2="9" y2="2.5"/>
+              <line x1="0" y1="3.5" x2="9" y2="3.5"/>
+              <!-- River gap: no horizontal line at y=4.5 -->
+              <line x1="0" y1="5.5" x2="9" y2="5.5"/>
+              <line x1="0" y1="6.5" x2="9" y2="6.5"/>
+              <line x1="0" y1="7.5" x2="9" y2="7.5"/>
+              <line x1="0" y1="8.5" x2="9" y2="8.5"/>
+            </g>
+
+            <!-- Vertical grid lines (only y=0..4 and y=5..9 separately, creating river gap) -->
+            <g stroke="rgba(93,58,28,0.7)" stroke-width="0.03">
+              <!-- Left & right borders -->
+              <line x1="0.5" y1="0" x2="0.5" y2="10"/>
+              <line x1="8.5" y1="0" x2="8.5" y2="10"/>
+              <!-- Inner verticals split at river -->
+              <line x1="1.5" y1="0" x2="1.5" y2="4.5"/>
+              <line x1="1.5" y1="5.5" x2="1.5" y2="10"/>
+              <line x1="2.5" y1="0" x2="2.5" y2="4.5"/>
+              <line x1="2.5" y1="5.5" x2="2.5" y2="10"/>
+              <line x1="3.5" y1="0" x2="3.5" y2="4.5"/>
+              <line x1="3.5" y1="5.5" x2="3.5" y2="10"/>
+              <line x1="4.5" y1="0" x2="4.5" y2="4.5"/>
+              <line x1="4.5" y1="5.5" x2="4.5" y2="10"/>
+              <line x1="5.5" y1="0" x2="5.5" y2="4.5"/>
+              <line x1="5.5" y1="5.5" x2="5.5" y2="10"/>
+              <line x1="6.5" y1="0" x2="6.5" y2="4.5"/>
+              <line x1="6.5" y1="5.5" x2="6.5" y2="10"/>
+              <line x1="7.5" y1="0" x2="7.5" y2="4.5"/>
+              <line x1="7.5" y1="5.5" x2="7.5" y2="10"/>
+            </g>
+
+            <!-- Black palace diagonals (top) -->
+            <g stroke="rgba(93,58,28,0.7)" stroke-width="0.03">
+              <line x1="3.5" y1="0" x2="5.5" y2="2"/>
+              <line x1="5.5" y1="0" x2="3.5" y2="2"/>
+            </g>
+
+            <!-- Red palace diagonals (bottom) -->
+            <g stroke="rgba(93,58,28,0.7)" stroke-width="0.03">
+              <line x1="3.5" y1="7" x2="5.5" y2="9"/>   <!-- was 8→10 offset by 0.5 -->
+              <line x1="5.5" y1="7" x2="3.5" y2="9"/>
+            </g>
+
+            <!-- Cannon start dots — black row 2, red row 7 -->
+            <g fill="rgba(93,58,28,0.55)" r="0.09">
+              <circle cx="1.5" cy="2.5" r="0.09"/>
+              <circle cx="7.5" cy="2.5" r="0.09"/>
+              <circle cx="1.5" cy="7.5" r="0.09"/>
+              <circle cx="7.5" cy="7.5" r="0.09"/>
+            </g>
+
+            <!-- Soldier start dots — row 3 (black) and row 6 (red) -->
+            <g fill="rgba(93,58,28,0.55)">
+              <circle cx="0.5" cy="3.5" r="0.09"/>
+              <circle cx="2.5" cy="3.5" r="0.09"/>
+              <circle cx="4.5" cy="3.5" r="0.09"/>
+              <circle cx="6.5" cy="3.5" r="0.09"/>
+              <circle cx="8.5" cy="3.5" r="0.09"/>
+              <circle cx="0.5" cy="6.5" r="0.09"/>
+              <circle cx="2.5" cy="6.5" r="0.09"/>
+              <circle cx="4.5" cy="6.5" r="0.09"/>
+              <circle cx="6.5" cy="6.5" r="0.09"/>
+              <circle cx="8.5" cy="6.5" r="0.09"/>
+            </g>
+          </svg>
+
+          <!-- Piece grid -->
           <div class="board" id="board"></div>
-          <div class="river">楚河　　漢界</div>
-          <div class="ghost-piece hidden" id="ghostPiece"></div>
+
+          <!-- River label -->
+          <div class="river" aria-hidden="true">楚河　　漢界</div>
+
+          <!-- Ghost animation piece -->
+          <div class="ghost-piece hidden" id="ghostPiece" aria-hidden="true"></div>
         </div>
       </section>
 
+      <!-- Right panel: timeline -->
       <aside class="panel timeline-panel">
         <div class="panel-head">
           <h2>Timeline</h2>
