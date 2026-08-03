@@ -249,11 +249,19 @@ func (s *Server) handleHardware(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"session":    game,
-		"next_actor": game.Turn,
-		"path":       game.LastMove.Path,
+	writeJSON(w, http.StatusOK, hardwareResponse{
+		Session:   game,
+		NextActor: game.Turn,
+		Path:      game.LastMove.Path,
 	})
+}
+
+// hardwareResponse is what the board firmware acts on: which side's indicator to
+// light, and the waypoints to drive the gantry through.
+type hardwareResponse struct {
+	Session   *xiangqi.Game  `json:"session"`
+	NextActor string         `json:"next_actor"`
+	Path      []xiangqi.Cell `json:"path"`
 }
 
 func (s *Server) handleAIMove(w http.ResponseWriter, r *http.Request) {
@@ -270,19 +278,38 @@ func (s *Server) handleAIMove(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"session": game,
-		"search": map[string]any{
-			"depth":    res.Depth,
-			"score":    res.Score,
-			"nodes":    res.Nodes,
-			"took_ms":  res.Took.Milliseconds(),
-			"from":     res.Move.From,
-			"to":       res.Move.To,
-			"capture":  res.Move.Capture,
-			"piece_id": game.LastMove.PieceID,
+	writeJSON(w, http.StatusOK, aiMoveResponse{
+		Session: game,
+		Search: searchInfo{
+			Depth:   res.Depth,
+			Score:   res.Score,
+			Nodes:   res.Nodes,
+			TookMS:  res.Took.Milliseconds(),
+			From:    res.Move.From,
+			To:      res.Move.To,
+			Capture: res.Move.Capture,
+			PieceID: game.LastMove.PieceID,
 		},
 	})
+}
+
+// aiMoveResponse carries the new state plus what the engine did to reach it.
+type aiMoveResponse struct {
+	Session *xiangqi.Game `json:"session"`
+	Search  searchInfo    `json:"search"`
+}
+
+// searchInfo is engine telemetry. It is exposed so the UI can show how hard the
+// machine thought, and so a strength regression is visible without a profiler.
+type searchInfo struct {
+	Depth   int          `json:"depth"`
+	Score   int          `json:"score"`
+	Nodes   int          `json:"nodes"`
+	TookMS  int64        `json:"took_ms"`
+	From    xiangqi.Cell `json:"from"`
+	To      xiangqi.Cell `json:"to"`
+	Capture bool         `json:"capture"`
+	PieceID string       `json:"piece_id"`
 }
 
 func (s *Server) handleResign(w http.ResponseWriter, r *http.Request) {

@@ -135,7 +135,9 @@ needs considerably more than that.
 
 | Deliverable | Notes |
 |---|---|
-| Versioned firmware protocol | `docs/FIRMWARE.md`, explicit protocol version in every message |
+| ~~Board simulator~~ | ✅ Done early, at `/simulator`. Stands in for the physical board — sensors, gantry, LEDs, buzzer, fault injection and a wire log — so the whole hardware loop is developable and demonstrable before any hardware exists |
+| ~~Firmware contract~~ | ✅ Drafted in [FIRMWARE.md](FIRMWARE.md), including a suggested build order. Protocol versioning still open |
+| Versioned firmware protocol | Explicit protocol version in every message |
 | Full-board state reporting | The board sends occupancy, not just a move — the server diffs it. Removes a whole class of desync |
 | Desync detection and recovery | When the physical board disagrees with the server, halt and ask a human rather than guessing |
 | Illegal-move feedback | Buzzer and LED when a human plays something illegal, with the reason |

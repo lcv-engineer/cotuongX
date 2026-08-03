@@ -94,3 +94,26 @@ func TestLoadReportsEveryInvalidVariableAtOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestSimulatorFlag(t *testing.T) {
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.EnableSimulator {
+		t.Error("the simulator should default on while there is no physical board")
+	}
+
+	t.Setenv("COTUONGX_ENABLE_SIMULATOR", "false")
+	if cfg, err = Load(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.EnableSimulator {
+		t.Error("COTUONGX_ENABLE_SIMULATOR=false was ignored")
+	}
+
+	t.Setenv("COTUONGX_ENABLE_SIMULATOR", "maybe")
+	if _, err = Load(); err == nil {
+		t.Error("Load accepted a non-boolean COTUONGX_ENABLE_SIMULATOR")
+	}
+}

@@ -36,6 +36,10 @@ type Config struct {
 	// /hardware endpoint. Empty disables the check — acceptable on a private
 	// LAN, but it should always be set when the server is reachable publicly.
 	HardwareToken string
+	// EnableSimulator serves the board simulator at /simulator. It is a
+	// development tool that stands in for the physical board, so it defaults on
+	// while there is no hardware, and should be turned off on a public host.
+	EnableSimulator bool
 	// AllowedOrigins is the CORS allow-list. Empty means same-origin only.
 	AllowedOrigins []string
 	// RateLimit is the sustained per-IP request rate (requests/second) for
@@ -87,6 +91,9 @@ func Load() (Config, error) {
 	}
 	if c.RateBurst, err = envInt("COTUONGX_RATE_BURST", 40); err != nil {
 		fail("COTUONGX_RATE_BURST: %v", err)
+	}
+	if c.EnableSimulator, err = envBool("COTUONGX_ENABLE_SIMULATOR", true); err != nil {
+		fail("COTUONGX_ENABLE_SIMULATOR: %v", err)
 	}
 
 	if origins := os.Getenv("COTUONGX_ALLOWED_ORIGINS"); origins != "" {
@@ -143,6 +150,18 @@ func envFloat(key string, def float64) (float64, error) {
 		return def, fmt.Errorf("%q is not a number", v)
 	}
 	return f, nil
+}
+
+func envBool(key string, def bool) (bool, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return def, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return def, fmt.Errorf("%q is not a boolean (try true/false, 1/0)", v)
+	}
+	return b, nil
 }
 
 func envDuration(key string, def time.Duration) (time.Duration, error) {

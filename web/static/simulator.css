@@ -1,0 +1,238 @@
+:root {
+  --ink:        #1e2329;
+  --muted:      #69717d;
+  --paper:      #f7f2e8;
+  --board:      #d8a95c;
+  --board-dark: #5d3a1c;
+  --red:        #c92f26;
+  --black:      #20252c;
+  --blue:       #1f6f8b;
+  --green:      #26735a;
+  --amber:      #b45309;
+  --white:      #fffdf8;
+  --shadow:     0 18px 50px rgba(31, 26, 18, 0.14);
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  color: var(--ink);
+  background: linear-gradient(135deg, #f4f1ea 0%, #e9eef2 52%, #f6efe9 100%);
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  min-height: 100vh;
+}
+
+.shell { width: min(1340px, calc(100vw - 32px)); margin: 0 auto; padding: 28px 0 56px; }
+
+/* ── Header ──────────────────────────────────────────────────────────── */
+.topbar { margin-bottom: 20px; }
+
+.eyebrow {
+  color: var(--blue); font-size: 12px; font-weight: 800;
+  text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px;
+}
+
+h1 { font-size: clamp(21px, 3vw, 30px); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+.sim-badge {
+  font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em;
+  background: var(--amber); color: #fff; padding: 3px 9px; border-radius: 20px;
+}
+
+.lede { color: var(--muted); font-size: 14px; line-height: 1.55; margin-top: 8px; max-width: 78ch; }
+.lede code { font-family: var(--mono); font-size: 12.5px; background: rgba(30,35,41,0.07); padding: 1px 5px; border-radius: 4px; }
+
+/* ── Config bar ──────────────────────────────────────────────────────── */
+.config-bar {
+  display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap;
+  background: rgba(255, 253, 248, 0.85);
+  border: 1px solid rgba(30, 35, 41, 0.11);
+  border-radius: 10px; padding: 14px 16px; margin-bottom: 16px;
+  box-shadow: var(--shadow);
+}
+
+.field { display: grid; gap: 5px; }
+.field label {
+  font-size: 10.5px; font-weight: 800; text-transform: uppercase;
+  letter-spacing: 0.05em; color: var(--muted);
+}
+.field input[type="text"], .field input[type="password"] {
+  font: inherit; height: 38px; padding: 0 11px; min-width: 210px;
+  border: 1px solid rgba(30, 35, 41, 0.18); border-radius: 8px; background: var(--white);
+}
+.field input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+.checkline { display: flex; align-items: center; gap: 8px; height: 38px; font-size: 13px; font-weight: 600; }
+.checkline input { width: 16px; height: 16px; accent-color: var(--blue); }
+
+button, .btn-link {
+  border: 1px solid rgba(30, 35, 41, 0.14); background: var(--white); color: var(--ink);
+  border-radius: 8px; min-height: 38px; padding: 0 15px; font: inherit; font-weight: 700;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 7px;
+  text-decoration: none; transition: border-color 0.15s, background 0.15s;
+}
+button:hover, .btn-link:hover { border-color: rgba(31, 111, 139, 0.55); }
+button:focus-visible, .btn-link:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.btn-primary { background: var(--blue); color: #fff; border-color: transparent; }
+.btn-primary:hover { background: #1a5f78; }
+
+/* ── Indicators: the board's own LEDs and buzzer ─────────────────────── */
+.indicators {
+  display: flex; align-items: center; gap: 22px; flex-wrap: wrap;
+  background: var(--black); color: #e8eaed;
+  border-radius: 10px; padding: 13px 18px; margin-bottom: 18px;
+}
+
+.led-group { display: flex; align-items: center; gap: 8px; }
+
+.led {
+  width: 13px; height: 13px; border-radius: 50%;
+  background: #3a4048; box-shadow: inset 0 0 3px rgba(0,0,0,0.6);
+  transition: background 0.18s, box-shadow 0.18s;
+}
+.led[data-side="red"].on   { background: #ff4d42; box-shadow: 0 0 12px #ff4d42; }
+.led[data-side="black"].on { background: #6fb0ff; box-shadow: 0 0 12px #6fb0ff; }
+.led[data-side="busy"].on  { background: #ffc848; box-shadow: 0 0 12px #ffc848; }
+.led[data-side="error"].on { background: #ff4d42; box-shadow: 0 0 12px #ff4d42; }
+.led.buzzing { animation: buzz 0.22s steps(2) infinite; }
+
+@keyframes buzz { 50% { opacity: 0.25; } }
+
+.led-label { font-size: 11px; font-weight: 700; letter-spacing: 0.03em; color: #9aa3ad; }
+
+.indicator-msg {
+  margin-left: auto; font-size: 13px; font-weight: 600; color: #e8eaed;
+  font-family: var(--mono);
+}
+
+/* ── Workspace ───────────────────────────────────────────────────────── */
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 18px; align-items: start; }
+
+.board-panel, .wire-panel {
+  background: rgba(255, 253, 248, 0.9);
+  border: 1px solid rgba(30, 35, 41, 0.11);
+  border-radius: 10px; padding: 16px; box-shadow: var(--shadow);
+}
+
+.panel-head h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; }
+.panel-head p { color: var(--muted); font-size: 12.5px; margin-top: 4px; line-height: 1.5; }
+.rejected { color: var(--red); font-weight: 800; }
+
+/* ── The board ───────────────────────────────────────────────────────── */
+.board-frame {
+  position: relative; margin: 14px 0;
+  aspect-ratio: 9 / 10;
+  background: var(--board);
+  border: 8px solid var(--board-dark);
+  border-radius: 6px; padding: 26px;
+}
+
+.board-svg, .board {
+  position: absolute; inset: 26px;
+  width: calc(100% - 52px); height: calc(100% - 52px);
+}
+
+.board { display: grid; grid-template-columns: repeat(9, 1fr); grid-template-rows: repeat(10, 1fr); }
+
+.cell { position: relative; cursor: pointer; }
+
+/* The sensor footprint of each point */
+.cell::after {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  width: 54%; aspect-ratio: 1; transform: translate(-50%, -50%);
+  border-radius: 50%; transition: background 0.15s, box-shadow 0.15s;
+}
+.cell.droppable::after { background: rgba(31, 111, 139, 0.16); box-shadow: inset 0 0 0 1.5px rgba(31,111,139,0.4); }
+.cell.droppable:hover::after { background: rgba(31, 111, 139, 0.3); }
+.cell.lifted-from::after { background: rgba(201, 47, 38, 0.2); box-shadow: inset 0 0 0 2px var(--red); }
+.cell.last-from::after { box-shadow: inset 0 0 0 2px rgba(180, 83, 9, 0.6); }
+.cell.last-to::after { background: rgba(180, 83, 9, 0.22); }
+
+.piece {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 76%; aspect-ratio: 1; border-radius: 50%;
+  display: grid; place-items: center;
+  font-size: clamp(11px, 2.1vw, 20px); font-weight: 800;
+  background: radial-gradient(circle at 32% 28%, #fffaf0, #e8d5ae);
+  border: 2px solid var(--board-dark);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.32);
+  user-select: none; z-index: 2;
+}
+.piece.red { color: var(--red); }
+.piece.black { color: var(--black); }
+.cell:hover .piece { transform: translate(-50%, -50%) scale(1.06); }
+
+.river {
+  position: absolute; left: 26px; right: 26px; top: 50%;
+  transform: translateY(-50%);
+  text-align: center; color: rgba(93, 58, 28, 0.5);
+  font-size: clamp(11px, 1.7vw, 17px); font-weight: 700; letter-spacing: 0.5em;
+  pointer-events: none;
+}
+
+/* The electromagnet head */
+.gantry {
+  position: absolute; width: 34px; height: 34px;
+  transform: translate(-50%, -50%);
+  display: grid; place-items: center;
+  border-radius: 50%; z-index: 5; pointer-events: none;
+  color: #fff; font-size: 19px; font-weight: 800;
+  background: rgba(31, 111, 139, 0.85);
+  box-shadow: 0 0 0 3px rgba(31, 111, 139, 0.3), 0 4px 14px rgba(0, 0, 0, 0.35);
+  transition: left 0.3s linear, top 0.3s linear;
+}
+.gantry.hidden { display: none; }
+
+/* ── Fault injection ─────────────────────────────────────────────────── */
+.fault-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.fault-label { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.fault-bar button { min-height: 32px; padding: 0 11px; font-size: 12px; color: var(--amber); }
+.fault-bar button:hover { border-color: rgba(180, 83, 9, 0.5); background: #fffaf2; }
+
+/* ── Wire log ────────────────────────────────────────────────────────── */
+.wire-panel { position: sticky; top: 16px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
+.wire-actions { display: flex; gap: 8px; margin: 12px 0; }
+.wire-actions button { min-height: 30px; padding: 0 11px; font-size: 12px; }
+
+.wire-log { overflow-y: auto; display: grid; gap: 8px; align-content: start; padding-right: 4px; }
+
+.wire-entry {
+  border-left: 3px solid rgba(30, 35, 41, 0.2);
+  background: rgba(255, 255, 255, 0.66);
+  border-radius: 0 6px 6px 0; padding: 8px 10px;
+}
+.wire-entry.sensor   { border-color: var(--muted); }
+.wire-entry.request  { border-color: var(--blue); }
+.wire-entry.response { border-color: var(--green); }
+.wire-entry.actuator { border-color: var(--amber); }
+.wire-entry.error    { border-color: var(--red); background: #fff5f4; }
+.wire-entry.fault    { border-color: #7c3aed; background: #faf7ff; }
+
+.wire-head { font-family: var(--mono); font-size: 11.5px; font-weight: 600; }
+.wire-body {
+  font-family: var(--mono); font-size: 11px; line-height: 1.45;
+  margin-top: 6px; color: var(--muted);
+  white-space: pre-wrap; word-break: break-word;
+  max-height: 220px; overflow: auto;
+}
+
+/* ── Responsive ──────────────────────────────────────────────────────── */
+@media (max-width: 1080px) {
+  .workspace { grid-template-columns: 1fr; }
+  .wire-panel { position: static; max-height: 460px; }
+  .indicator-msg { margin-left: 0; width: 100%; }
+}
+
+@media (max-width: 640px) {
+  .shell { width: calc(100vw - 20px); padding: 16px 0 40px; }
+  .board-frame { padding: 16px; border-width: 6px; }
+  .board-svg, .board { inset: 16px; width: calc(100% - 32px); height: calc(100% - 32px); }
+  .river { left: 16px; right: 16px; }
+  .field input[type="text"], .field input[type="password"] { min-width: 0; width: 100%; }
+  .config-bar > * { flex: 1 1 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cotuongX — Board Simulator</title>
+  <meta name="description" content="Simulates the physical cotuongX board: sensors, gantry, LEDs and the wire protocol, without any hardware.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap">
+  <link rel="stylesheet" href="/static/simulator.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">cotuongX · board simulator</p>
+        <h1>Bàn cờ vật lý <span class="sim-badge">giả lập</span></h1>
+        <p class="lede">
+          Trang này đóng vai <strong>phần cứng</strong>: cảm biến dưới mỗi điểm, tay máy di chuyển quân,
+          đèn báo lượt và còi báo sai. Mọi thứ nó gửi và nhận đều là giao thức thật ở
+          <code>POST /api/sessions/{id}/hardware</code> — xem panel Wire log bên phải.
+        </p>
+      </div>
+    </header>
+
+    <section class="config-bar">
+      <div class="field">
+        <label for="sessionId">Session</label>
+        <input id="sessionId" type="text" value="demo" maxlength="64"
+               pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,63}">
+      </div>
+      <div class="field">
+        <label for="boardToken">X-Board-Token</label>
+        <input id="boardToken" type="password" placeholder="để trống nếu server chưa đặt token"
+               autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="autoGantry">Tay máy</label>
+        <div class="checkline">
+          <input type="checkbox" id="autoGantry" checked>
+          <span>Tự chạy nước của máy</span>
+        </div>
+      </div>
+      <button id="reconnectBtn" type="button" class="btn-primary">Kết nối lại</button>
+      <a id="viewerLink" class="btn-link" href="/view?session_id=demo" target="_blank" rel="noopener">
+        Mở viewer ↗
+      </a>
+    </section>
+
+    <!-- Indicator panel: what the board's own LEDs and buzzer would be doing -->
+    <section class="indicators" aria-label="Trạng thái phần cứng">
+      <div class="led-group">
+        <span class="led" id="ledRed" data-side="red"></span>
+        <span class="led-label">ĐỎ (người)</span>
+      </div>
+      <div class="led-group">
+        <span class="led" id="ledBlack" data-side="black"></span>
+        <span class="led-label">ĐEN (máy)</span>
+      </div>
+      <div class="led-group">
+        <span class="led" id="ledBusy" data-side="busy"></span>
+        <span class="led-label">Tay máy đang chạy</span>
+      </div>
+      <div class="led-group">
+        <span class="led" id="ledError" data-side="error"></span>
+        <span class="led-label">Còi báo sai</span>
+      </div>
+      <output class="indicator-msg" id="indicatorMsg">Chờ kết nối…</output>
+    </section>
+
+    <section class="workspace">
+      <!-- The physical board -->
+      <div class="board-panel">
+        <div class="panel-head">
+          <h2>Mặt bàn</h2>
+          <p id="boardHint">Bấm vào quân của bạn để <strong>nhấc lên</strong>, rồi bấm ô đích để <strong>đặt xuống</strong>.</p>
+        </div>
+
+        <div class="board-frame">
+          <svg class="board-svg" viewBox="0 0 9 10" preserveAspectRatio="none"
+               xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <g stroke="rgba(93,58,28,0.7)" stroke-width="0.03">
+              <line x1="0" y1="0.5" x2="9" y2="0.5"/>
+              <line x1="0" y1="1.5" x2="9" y2="1.5"/>
+              <line x1="0" y1="2.5" x2="9" y2="2.5"/>
+              <line x1="0" y1="3.5" x2="9" y2="3.5"/>
+              <line x1="0" y1="5.5" x2="9" y2="5.5"/>
+              <line x1="0" y1="6.5" x2="9" y2="6.5"/>
+              <line x1="0" y1="7.5" x2="9" y2="7.5"/>
+              <line x1="0" y1="8.5" x2="9" y2="8.5"/>
+              <line x1="0.5" y1="0" x2="0.5" y2="10"/>
+              <line x1="8.5" y1="0" x2="8.5" y2="10"/>
+              <line x1="1.5" y1="0" x2="1.5" y2="4.5"/><line x1="1.5" y1="5.5" x2="1.5" y2="10"/>
+              <line x1="2.5" y1="0" x2="2.5" y2="4.5"/><line x1="2.5" y1="5.5" x2="2.5" y2="10"/>
+              <line x1="3.5" y1="0" x2="3.5" y2="4.5"/><line x1="3.5" y1="5.5" x2="3.5" y2="10"/>
+              <line x1="4.5" y1="0" x2="4.5" y2="4.5"/><line x1="4.5" y1="5.5" x2="4.5" y2="10"/>
+              <line x1="5.5" y1="0" x2="5.5" y2="4.5"/><line x1="5.5" y1="5.5" x2="5.5" y2="10"/>
+              <line x1="6.5" y1="0" x2="6.5" y2="4.5"/><line x1="6.5" y1="5.5" x2="6.5" y2="10"/>
+              <line x1="7.5" y1="0" x2="7.5" y2="4.5"/><line x1="7.5" y1="5.5" x2="7.5" y2="10"/>
+              <line x1="3.5" y1="0" x2="5.5" y2="2"/><line x1="5.5" y1="0" x2="3.5" y2="2"/>
+              <line x1="3.5" y1="7" x2="5.5" y2="9"/><line x1="5.5" y1="7" x2="3.5" y2="9"/>
+            </g>
+          </svg>
+
+          <div class="board" id="board"></div>
+          <div class="river" aria-hidden="true">楚河　　漢界</div>
+          <!-- The gantry head, animated along the path the server returns -->
+          <div class="gantry hidden" id="gantry" aria-hidden="true"></div>
+        </div>
+
+        <div class="fault-bar">
+          <span class="fault-label">Tiêm lỗi (thử Phase 7):</span>
+          <button type="button" id="faultDuplicate">Gửi trùng nước</button>
+          <button type="button" id="faultIllegal">Báo nước sai luật</button>
+          <button type="button" id="faultGhost">Báo ô trống</button>
+          <button type="button" id="faultOffline">Ngắt mạng 5s</button>
+        </div>
+      </div>
+
+      <!-- The wire protocol -->
+      <aside class="wire-panel">
+        <div class="panel-head">
+          <h2>Wire log</h2>
+          <p>Chính xác những gì firmware phải gửi và sẽ nhận lại.</p>
+        </div>
+        <div class="wire-actions">
+          <button type="button" id="clearLog">Xoá log</button>
+          <button type="button" id="copyLog">Sao chép</button>
+        </div>
+        <div class="wire-log" id="wireLog" aria-live="polite"></div>
+      </aside>
+    </section>
+  </main>
+
+  <script src="/static/simulator.js"></script>
+</body>
+</html>

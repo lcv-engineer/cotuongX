@@ -618,3 +618,82 @@ func urlEscape(s string) string {
 	}
 	return b.String()
 }
+
+// ---------------------------------------------------------------------------
+// Board simulator
+// ---------------------------------------------------------------------------
+
+func TestSimulatorServedWhenEnabled(t *testing.T) {
+	srv := newTestServer(t, func(c *config.Config) { c.EnableSimulator = true })
+
+	res, raw := do(t, srv, http.MethodGet, "/simulator", nil, nil)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("GET /simulator = %d, want 200", res.StatusCode)
+	}
+	if !bytes.Contains(raw, []byte("/static/simulator.js")) {
+		t.Fatal("simulator page does not load its script")
+	}
+
+	for _, asset := range []string{"/static/simulator.js", "/static/simulator.css"} {
+		res, _ := do(t, srv, http.MethodGet, asset, nil, nil)
+		if res.StatusCode != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200", asset, res.StatusCode)
+		}
+	}
+}
+
+func TestSimulatorAbsentWhenDisabled(t *testing.T) {
+	// The simulator is a development tool. Turning it off must actually remove
+	// the route, not merely hide the link to it.
+	srv := newTestServer(t, func(c *config.Config) { c.EnableSimulator = false })
+
+	res, _ := do(t, srv, http.MethodGet, "/simulator", nil, nil)
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("GET /simulator with the simulator disabled = %d, want 404", res.StatusCode)
+	}
+}
+
+// TestSimulatorProtocolIsWhatHardwareCanSend pins the contract the simulator
+// demonstrates: coordinates only, no actor and no piece_id, because reed
+// switches cannot tell pieces apart and the board does not know which seat is
+// which.
+func TestSimulatorProtocolIsWhatHardwareCanSend(t *testing.T) {
+	srv := newTestServer(t, nil)
+
+	body := map[string]any{
+		"from": map[string]int{"x": 4, "y": 6},
+		"to":   map[string]int{"x": 4, "y": 5},
+		"note": "sensor-confirmed move",
+	}
+	res, raw := do(t, srv, http.MethodPost, "/api/sessions/sim/hardware", body, nil)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("= %d (%s), want 200", res.StatusCode, truncate(raw))
+	}
+
+	var parsed struct {
+		Session   *xiangqi.Game  `json:"session"`
+		NextActor string         `json:"next_actor"`
+		Path      []xiangqi.Cell `json:"path"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	// Everything the firmware needs to act on must be in this one response:
+	// which LED to light, and where to drive the gantry.
+	if parsed.NextActor == "" {
+		t.Error("response carries no next_actor, so the board cannot light an LED")
+	}
+	if len(parsed.Path) < 2 {
+		t.Errorf("path has %d waypoints, want at least start and end", len(parsed.Path))
+	}
+	if parsed.Path[0] != (xiangqi.Cell{X: 4, Y: 6}) {
+		t.Errorf("path starts at %v, want the origin square", parsed.Path[0])
+	}
+	if parsed.Path[len(parsed.Path)-1] != (xiangqi.Cell{X: 4, Y: 5}) {
+		t.Errorf("path ends at %v, want the destination square", parsed.Path[len(parsed.Path)-1])
+	}
+	if parsed.Session.Moves[0].Actor != xiangqi.ActorPlayer {
+		t.Errorf("actor = %q, want it inferred as player", parsed.Session.Moves[0].Actor)
+	}
+}

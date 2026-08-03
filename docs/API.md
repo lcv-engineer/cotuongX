@@ -308,6 +308,7 @@ once at startup, so a bad deploy config is fixed in one pass.
 | `COTUONGX_ALLOWED_ORIGINS` | *(unset)* | Comma-separated CORS allow-list |
 | `COTUONGX_RATE_LIMIT` | `20` | Sustained writes per second per IP; 0 disables |
 | `COTUONGX_RATE_BURST` | `40` | Burst allowance per IP |
+| `COTUONGX_ENABLE_SIMULATOR` | `true` | Serve the board simulator at `/simulator`. Turn it off on a public host — it can inject moves |
 
 ## Changes from the prototype API
 

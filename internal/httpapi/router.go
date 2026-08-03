@@ -21,6 +21,12 @@ func (s *Server) Routes(cfg config.Config, log *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /view", s.servePage("index.html"))
 	mux.HandleFunc("GET /sessions", s.servePage("sessions.html"))
 
+	// The board simulator stands in for the physical board. It is a development
+	// tool, so it can be switched off rather than being exposed on a public host.
+	if cfg.EnableSimulator {
+		mux.HandleFunc("GET /simulator", s.servePage("simulator.html"))
+	}
+
 	// Operations
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	mux.HandleFunc("GET /readyz", s.handleReadyz)

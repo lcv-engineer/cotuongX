@@ -20,7 +20,21 @@ Needs only the Go toolchain — there are no third-party dependencies.
 go run ./cmd/server
 ```
 
-Then open <http://localhost:8080/view?session_id=demo>.
+Then open:
+
+| Page | What it is |
+|---|---|
+| <http://localhost:8080/view?session_id=demo> | The live viewer — play here |
+| <http://localhost:8080/sessions> | Lobby: every active game |
+| <http://localhost:8080/simulator> | **Board simulator** — stands in for the physical board |
+
+The simulator lets you develop and demo the entire hardware loop with no
+hardware at all: sensors, gantry, LEDs, buzzer, fault injection, and a wire log
+showing the exact protocol a board controller has to speak. See
+[docs/FIRMWARE.md](docs/FIRMWARE.md).
+
+To share a public link for free, without renting anything, see
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 Or with Docker:
 
@@ -112,8 +126,8 @@ internal/xiangqi      board, rules, game state, search   — pure, no I/O
 internal/store        sessions, locking, event fan-out   — the only place with locks
 internal/httpapi      routing, middleware, JSON, SSE
 internal/config       environment parsing
-web/static            the viewer
-docs/                 architecture, API, roadmap
+web/static            the viewer, the lobby and the board simulator
+docs/                 architecture, API, roadmap, firmware, deployment
 ```
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains why it is split this way and
