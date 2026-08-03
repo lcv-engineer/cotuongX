@@ -1,0 +1,50 @@
+# Local / on-site deployment for the physical board.
+#
+#   docker compose up --build
+#   open http://localhost:8080/view?session_id=demo
+#
+# On the Raspberry Pi that sits with the board, set COTUONGX_HARDWARE_TOKEN in a
+# .env file next to this one and point the firmware at
+# POST /api/sessions/<id>/hardware with the matching X-Board-Token header.
+
+services:
+  server:
+    build:
+      context: .
+      args:
+        VERSION: ${VERSION:-compose}
+    image: cotuongx:local
+    container_name: cotuongx
+    restart: unless-stopped
+    ports:
+      - "${COTUONGX_PORT:-8080}:8080"
+    environment:
+      COTUONGX_ADDR: ":8080"
+      COTUONGX_STATIC_DIR: "/web/static"
+      COTUONGX_LOG_LEVEL: "${COTUONGX_LOG_LEVEL:-info}"
+      COTUONGX_LOG_FORMAT: "json"
+      COTUONGX_MAX_SESSIONS: "${COTUONGX_MAX_SESSIONS:-200}"
+      COTUONGX_SESSION_TTL: "${COTUONGX_SESSION_TTL:-2h}"
+      COTUONGX_AI_BUDGET: "${COTUONGX_AI_BUDGET:-2s}"
+      # Leave unset for a private LAN; set it the moment this is reachable
+      # from anywhere else.
+      COTUONGX_HARDWARE_TOKEN: "${COTUONGX_HARDWARE_TOKEN:-}"
+      COTUONGX_ALLOWED_ORIGINS: "${COTUONGX_ALLOWED_ORIGINS:-}"
+    healthcheck:
+      test: ["CMD", "/server", "-healthcheck"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    # The server holds all state in memory and needs nothing from the host.
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          # The alpha-beta search is CPU-bound; one core is plenty at depth 6.
+          cpus: "1.5"
+          memory: 256M

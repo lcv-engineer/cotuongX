@@ -1,0 +1,17 @@
+.git
+.github
+.gocache
+bin
+dist
+out
+docs
+*.exe
+*.test
+coverage.*
+*.md
+!README.md
+.idea
+.vscode
+Makefile
+docker-compose.yml
+.golangci.yml

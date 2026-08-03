@@ -1,2 +1,28 @@
+# Build output
+/bin/
+/dist/
+/out/
+*.exe
+*.dll
+*.so
+*.dylib
+# The compiled binary at the repo root. Anchored, so it cannot swallow the
+# cmd/server source directory.
+/server
+
+# Go tooling
 .gocache/
-bin/
+*.test
+coverage.out
+coverage.txt
+*.prof
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local overrides
+.env
+.env.local
