@@ -168,14 +168,17 @@ func (s *Store) Count() int {
 }
 
 // LegalMoves returns the legal destinations for one piece.
+//
+// It works on a clone. Enumerating legal moves has to make and unmake each
+// candidate to test whether it exposes the general, so despite being a read it
+// mutates the board as it goes — running it on live state under a read lock
+// would race with every concurrent reader.
 func (s *Store) LegalMoves(id, pieceID string) ([]xiangqi.Cell, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	e, ok := s.sessions[id]
-	if !ok {
-		return nil, ErrNotFound
+	game, err := s.Get(id)
+	if err != nil {
+		return nil, err
 	}
-	return e.game.LegalMoves(pieceID), nil
+	return game.LegalMoves(pieceID), nil
 }
 
 // ---------------------------------------------------------------------------

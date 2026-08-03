@@ -72,12 +72,20 @@ func (c Cell) InBounds() bool {
 	return c.X >= 0 && c.X < BoardWidth && c.Y >= 0 && c.Y < BoardHeight
 }
 
+// fileNames and rankNames back Cell.Name. Lookup tables rather than rune
+// arithmetic: the board is a fixed size, so this is both faster and free of the
+// integer-conversion questions arithmetic on coordinates would raise.
+var (
+	fileNames = [BoardWidth]string{"A", "B", "C", "D", "E", "F", "G", "H", "I"}
+	rankNames = [BoardHeight]string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}
+)
+
 // Name renders the cell in the A1..I10 notation used by the UI and logs.
 func (c Cell) Name() string {
 	if !c.InBounds() {
 		return "??"
 	}
-	return string(rune('A'+c.X)) + itoa(c.Y+1)
+	return fileNames[c.X] + rankNames[c.Y]
 }
 
 // Piece is a single man on the board. Captured pieces stay in the slice with
@@ -153,15 +161,6 @@ type Game struct {
 	plySinceCapture int
 	// repetitions counts how often each position hash has been reached.
 	repetitions map[uint64]int
-}
-
-// itoa is a tiny strconv.Itoa for the 1..10 range used by Cell.Name, kept local
-// so the domain package pulls in no formatting dependencies.
-func itoa(n int) string {
-	if n < 10 {
-		return string(rune('0' + n))
-	}
-	return string(rune('0'+n/10)) + string(rune('0'+n%10))
 }
 
 // Opponent returns the other colour.

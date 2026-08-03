@@ -150,13 +150,22 @@ func TestSearchRespectsTimeBudget(t *testing.T) {
 	if !ok {
 		t.Fatal("engine reported no legal move")
 	}
-	// Generous ceiling: the deadline is only checked every 2048 nodes, so the
-	// assertion is that the budget is honoured, not that it is exact.
-	if elapsed > 3*time.Second {
+
+	// The real assertion is that the search was cut short rather than running
+	// the full depth: an unbounded depth-8 search from the opening array takes
+	// minutes.
+	if res.Depth >= MaxDifficulty {
+		t.Fatalf("search completed depth %d, so the budget was never enforced", res.Depth)
+	}
+	// The clock is only read every deadlineCheckInterval nodes, and the race
+	// detector slows node throughput by more than an order of magnitude, so the
+	// wall-clock ceiling is deliberately loose. It still fails loudly if the
+	// deadline check is skipped altogether, which is the bug this guards.
+	if elapsed > 20*time.Second {
 		t.Fatalf("search ran for %s despite a 150ms budget", elapsed)
 	}
-	if res.Depth < 1 {
-		t.Fatal("search returned before completing even depth 1")
+	if res.Move.From == res.Move.To {
+		t.Fatal("aborted search returned a degenerate move")
 	}
 }
 

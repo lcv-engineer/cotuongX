@@ -54,6 +54,8 @@ phase fixes both.
 | Alpha-beta root bug | Fail-low moves returned the current best score as a *bound*; comparing bounds for equality let the engine randomly pick a losing move over a mate | Only a strict improvement replaces the best move; variety comes from shuffling the move list instead |
 | Stalemate scored as a draw | Wrong under Xiangqi rules | A side with no legal move loses; `checkmate` and `stalemate` are reported separately for wording only |
 | Panic killed the process | One bad request ended every live game | Recovery middleware |
+| Data race in `LegalMoves` | It ran under a *read* lock but mutates the board while testing candidates, racing every concurrent reader. Caught by `-race` in CI, not reproducible on the dev machine | Compute on a clone |
+| Search budget never enforced | The deadline check was `nodes % 2048 == 0`, but `quiesce` also increments `nodes`, so the counter stepped straight over the multiple. A 150ms budget ran 5.5s | A countdown counter, checked in both `negamax` and `quiesce`; overshoot is now ~4ms |
 
 **Delivered**
 

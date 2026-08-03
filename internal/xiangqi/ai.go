@@ -98,8 +98,35 @@ type Engine struct {
 	Rand *rand.Rand
 
 	nodes    int
+	checkIn  int
 	deadline time.Time
 	aborted  bool
+}
+
+// deadlineCheckInterval is how many nodes pass between clock reads. Calling
+// time.Now on every node would dominate the search; too rarely and the budget
+// overshoots badly on a slow machine.
+const deadlineCheckInterval = 512
+
+// outOfTime reports whether the search must stop, reading the clock only once
+// every deadlineCheckInterval nodes.
+//
+// This is a countdown rather than `nodes % N == 0` because both negamax and
+// quiesce increment the node counter: a modulo test in only one of them can be
+// stepped over entirely, and then the budget is never enforced at all.
+func (e *Engine) outOfTime() bool {
+	if e.aborted {
+		return true
+	}
+	e.checkIn--
+	if e.checkIn > 0 {
+		return false
+	}
+	e.checkIn = deadlineCheckInterval
+	if time.Now().After(e.deadline) {
+		e.aborted = true
+	}
+	return e.aborted
 }
 
 // NewEngine returns an engine configured for the given difficulty.
@@ -162,6 +189,7 @@ func (e *Engine) intn(n int) int {
 func (e *Engine) Search(g *Game, side string) (Result, bool) {
 	start := time.Now()
 	e.nodes = 0
+	e.checkIn = deadlineCheckInterval
 	e.aborted = false
 	e.deadline = start.Add(e.Budget)
 
@@ -241,8 +269,7 @@ func (e *Engine) Search(g *Game, side string) (Result, bool) {
 // `side`'s point of view.
 func (e *Engine) negamax(g *Game, side string, depth, alpha, beta int) int {
 	e.nodes++
-	if e.nodes%2048 == 0 && time.Now().After(e.deadline) {
-		e.aborted = true
+	if e.outOfTime() {
 		return 0
 	}
 
@@ -283,7 +310,7 @@ func (e *Engine) negamax(g *Game, side string, depth, alpha, beta int) int {
 func (e *Engine) quiesce(g *Game, side string, alpha, beta, depth int) int {
 	e.nodes++
 	stand := Evaluate(g, side)
-	if depth <= 0 || stand >= beta {
+	if depth <= 0 || stand >= beta || e.outOfTime() {
 		return stand
 	}
 	if stand > alpha {

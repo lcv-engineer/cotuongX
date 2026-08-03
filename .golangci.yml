@@ -1,100 +1,97 @@
-# golangci-lint configuration.
-#
-# The philosophy here matches the codebase: a small set of linters that catch
-# real defects, rather than a wall of style noise that gets ignored.
-
+version: "2"
 run:
-  timeout: 5m
   tests: true
-
 linters:
   enable:
-    # Correctness
-    - errcheck        # unchecked errors
-    - govet
-    - staticcheck
-    - ineffassign
-    - bodyclose       # leaked HTTP response bodies
-    - rowserrcheck
-    - nilerr          # returning nil when err is non-nil
-    - errorlint       # %v on errors instead of %w, bad type assertions
+    - bodyclose
+    - contextcheck
     - copyloopvar
     - durationcheck
-    - makezero
-    - contextcheck
-
-    # Concurrency — the store fans out to viewers from several goroutines
-    - noctx
-
-    # Clarity
-    - unused
-    - unconvert
-    - misspell
+    - errorlint
     - goconst
     - gocritic
-    - revive
-    - whitespace
-
-    # Security
     - gosec
-
-linters-settings:
-  errcheck:
-    check-type-assertions: true
-    exclude-functions:
-      # Response writes: the connection is already gone if these fail, and the
-      # access log records the request either way.
-      - (net/http.ResponseWriter).Write
-      - fmt.Fprint
-      - fmt.Fprintf
-
-  govet:
-    enable:
-      - shadow
-      - fieldalignment
-
-  gosec:
-    excludes:
-      # G404: the engine uses math/rand only to vary play between equally-good
-      # moves. Nothing security-relevant depends on it.
-      - G404
-
-  revive:
+    - makezero
+    - misspell
+    - nilerr
+    - noctx
+    - revive
+    - rowserrcheck
+    - unconvert
+    - whitespace
+  settings:
+    errcheck:
+      check-type-assertions: true
+      exclude-functions:
+        - (net/http.ResponseWriter).Write
+        - fmt.Fprint
+        - fmt.Fprintf
+    goconst:
+      min-len: 3
+      min-occurrences: 4
+    gosec:
+      excludes:
+        - G404
+    govet:
+      enable:
+        - shadow
+      # fieldalignment is deliberately off. These structs are allocated a handful
+      # of times, never in a hot loop, and their field order documents the JSON
+      # contract and reads in a logical order. Saving a few pointer-bytes is not
+      # worth scrambling that.
+      disable:
+        - fieldalignment
+    staticcheck:
+      checks:
+        - all
+        # QF1001 rewrites `!((a && b) || (c && d))` via De Morgan's law. On the
+        # horse and general move conditions the original reads far better.
+        - -QF1001
+    misspell:
+      locale: UK
+    revive:
+      rules:
+        - name: exported
+          arguments:
+            - checkPrivateReceivers
+        - name: package-comments
+        - name: error-strings
+          disabled: true
+        - name: indent-error-flow
+        - name: var-naming
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
     rules:
-      - name: exported
-        arguments: [checkPrivateReceivers]
-      - name: package-comments
-      - name: error-strings
-        # Off: user-facing rule violations are reported in Vietnamese.
-        disabled: true
-      - name: indent-error-flow
-      - name: var-naming
-
-  goconst:
-    min-len: 3
-    min-occurrences: 4
-    ignore-tests: true
-
-  misspell:
-    locale: UK
-
+      # Tests build deliberately odd positions, ignore errors from setup helpers,
+      # and route every request through a `do()` helper that closes the body —
+      # which bodyclose cannot see through, so it flags every caller.
+      - linters:
+          - bodyclose
+          - errcheck
+          - goconst
+          - gosec
+          - govet
+          - noctx
+        path: _test\.go
+      - linters:
+          - goconst
+        path: (.+)_test\.go
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
-
-  exclude-rules:
-    # Tests build deliberately odd positions and ignore errors from setup
-    # helpers; holding them to the production bar adds noise, not safety.
-    - path: _test\.go
-      linters:
-        - gosec
-        - goconst
-        - errcheck
-        - govet
-
-    # fieldalignment on the domain structs would force a field order that no
-    # longer matches the JSON contract they document.
-    - path: internal/xiangqi/types\.go
-      linters:
-        - govet
-      text: "fieldalignment"
+formatters:
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$

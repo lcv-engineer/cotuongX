@@ -391,7 +391,11 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	defer unsubscribe()
 
 	if payload, err := store.Snapshot(game); err == nil {
-		fmt.Fprintf(w, "data: %s\n\n", payload)
+		// Safe despite looking like an injection point: payload is the output of
+		// json.Marshal, which escapes newlines, so no field can inject the blank
+		// line that would terminate an SSE frame. The response is served as
+		// text/event-stream with nosniff, so it is never parsed as HTML.
+		fmt.Fprintf(w, "data: %s\n\n", payload) // #nosec G705
 		flusher.Flush()
 	}
 

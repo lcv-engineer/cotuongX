@@ -48,7 +48,7 @@ func ApplyMove(g *Game, req MoveRequest) (Move, error) {
 		return Move{}, fmt.Errorf("%w: đang là lượt của %s", ErrNotYourTurn, g.Turn)
 	}
 
-	idx := -1
+	var idx int
 	if req.PieceID != "" {
 		idx = g.FindPiece(req.PieceID)
 		if idx < 0 {
@@ -80,7 +80,9 @@ func ApplyMove(g *Game, req MoveRequest) (Move, error) {
 		return Move{}, fmt.Errorf("%w: không thể ăn quân mình tại %s", ErrIllegalMove, req.To.Name())
 	}
 	if err := g.checkMove(piece, req.To); err != nil {
-		return Move{}, fmt.Errorf("%w: %s", ErrIllegalMove, err)
+		// Both are wrapped: callers match on ErrIllegalMove, while the specific
+		// rule violation stays inspectable underneath it.
+		return Move{}, fmt.Errorf("%w: %w", ErrIllegalMove, err)
 	}
 
 	// The move must not leave (or place) the mover's own general in check.

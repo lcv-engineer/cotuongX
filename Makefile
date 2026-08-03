@@ -77,10 +77,13 @@ vet:
 	go vet $(GO_PACKAGES)
 
 ## lint: run golangci-lint (installs it if missing)
+#
+# Installed from source so it is built with the same toolchain as the module —
+# a golangci-lint built with an older Go refuses to analyse a newer target.
 .PHONY: lint
 lint:
 	@command -v golangci-lint >/dev/null 2>&1 || \
-		go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+		go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
 	golangci-lint run --timeout 5m
 
 ## vuln: scan for known vulnerabilities, standard library included

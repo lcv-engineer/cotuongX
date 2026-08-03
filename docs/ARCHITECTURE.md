@@ -74,7 +74,11 @@ subscribers per session.
 Three rules keep it honest:
 
 1. **Reads hand out clones.** `Get` returns `game.Clone()`, so a caller can never
-   mutate live state by accident.
+   mutate live state by accident. This applies to `LegalMoves` too, which looks
+   like a pure read but is not: enumerating legal moves has to make and unmake
+   every candidate to test whether it exposes the general. Running that on live
+   state under a read lock is a data race, and was one until `-race` in CI caught
+   it.
 2. **The AI thinks without the lock.** `AIMove` clones, searches on the clone,
    then submits the chosen move through the normal `ApplyMove` path. A two-second
    think never blocks another session. Because `ApplyMove` re-validates, a

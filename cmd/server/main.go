@@ -66,9 +66,15 @@ func probeHealth() error {
 		host = "127.0.0.1"
 	}
 
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
 	url := "http://" + net.JoinHostPort(host, port) + "/healthz"
-	client := &http.Client{Timeout: 3 * time.Second}
-	res, err := client.Get(url)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return err
 	}
