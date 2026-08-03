@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Constants & state
+// cotuongX live viewer
 // ---------------------------------------------------------------------------
 const BOARD_W = 9;
 const BOARD_H = 10;
@@ -8,15 +8,12 @@ const state = {
   session: null,
   perspective: "player",
   lastAnimatedMoveId: 0,
-  selectedPiece: null,   // { id, side, kind, label } of clicked piece
-  legalMoves: [],        // Cell[] from /legal-moves
+  selectedPiece: null,   // the piece object currently selected
+  legalMoves: [],        // Cell[] returned by /legal-moves
   gameOver: false,
-  aiThinking: false,     // true while waiting for /ai-move response
+  busy: false,           // a mutating request is in flight
 };
 
-// ---------------------------------------------------------------------------
-// DOM references
-// ---------------------------------------------------------------------------
 const els = {
   board:          document.querySelector("#board"),
   ghost:          document.querySelector("#ghostPiece"),
@@ -28,13 +25,16 @@ const els = {
   timeline:       document.querySelector("#timeline"),
   miniMap:        document.querySelector("#miniMap"),
   motionPathText: document.querySelector("#motionPathText"),
-  demoBtn:        document.querySelector("#demoBtn"),
+  engineInfo:     document.querySelector("#engineInfo"),
   aiMoveBtn:      document.querySelector("#aiMoveBtn"),
   resetBtn:       document.querySelector("#resetBtn"),
+  resignBtn:      document.querySelector("#resignBtn"),
   copyLinkBtn:    document.querySelector("#copyLinkBtn"),
   sessionsBtn:    document.querySelector("#sessionsBtn"),
   alertBanner:    document.querySelector("#alertBanner"),
-  // Modal
+  toast:          document.querySelector("#toast"),
+  difficulty:     document.querySelector("#difficulty"),
+  autoAI:         document.querySelector("#autoAI"),
   gameOverModal:  document.querySelector("#gameOverModal"),
   modalIcon:      document.querySelector("#modalIcon"),
   modalTitle:     document.querySelector("#modalTitle"),
@@ -47,8 +47,60 @@ const params = new URLSearchParams(window.location.search);
 const sessionID = params.get("session_id") || "demo";
 els.sessionTitle.textContent = sessionID;
 
+const api = (path) => `/api/sessions/${encodeURIComponent(sessionID)}${path}`;
+
+const DRAW_REASONS = {
+  repetition: "lặp lại thế cờ 3 lần",
+  move_limit: "60 nước liên tiếp không ăn quân",
+};
+
 // ---------------------------------------------------------------------------
-// Coordinate helpers
+// Networking
+// ---------------------------------------------------------------------------
+
+// request wraps fetch so every failure surfaces as a toast instead of a silent
+// console warning — a rejected move must be visible on the board, not in devtools.
+async function request(path, options = {}) {
+  if (state.busy) return null;
+  state.busy = true;
+  try {
+    const res = await fetch(api(path), options);
+    const text = await res.text();
+    const body = text ? JSON.parse(text) : {};
+    if (!res.ok) {
+      showToast(body.error || `Lỗi ${res.status}`, "error");
+      return null;
+    }
+    return body;
+  } catch (err) {
+    showToast(`Mất kết nối tới máy chủ: ${err.message}`, "error");
+    return null;
+  } finally {
+    state.busy = false;
+  }
+}
+
+const jsonPost = (body) => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+// ---------------------------------------------------------------------------
+// Toasts
+// ---------------------------------------------------------------------------
+let toastTimer = 0;
+function showToast(message, kind = "info") {
+  els.toast.textContent = message;
+  els.toast.className = `toast visible ${kind}`;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    els.toast.className = "toast";
+  }, 4000);
+}
+
+// ---------------------------------------------------------------------------
+// Coordinates
 // ---------------------------------------------------------------------------
 function cellToView(cell) {
   if (state.perspective === "ai") {
@@ -69,16 +121,30 @@ function cellName(cell) {
 }
 
 function pieceAt(x, y) {
-  return state.session?.pieces.find(p => p.alive && p.x === x && p.y === y);
+  return state.session?.pieces.find((p) => p.alive && p.x === x && p.y === y);
+}
+
+// sideToMove is the colour whose turn it is, resolved through the seat mapping
+// so it stays correct even if the player is set up on black.
+function sideToMove() {
+  if (!state.session) return null;
+  return state.session.turn === "player"
+    ? state.session.player_side
+    : state.session.ai_side;
+}
+
+function canSelect(piece) {
+  if (!state.session || state.gameOver) return false;
+  return piece.side === sideToMove();
 }
 
 // ---------------------------------------------------------------------------
 // Board rendering
 // ---------------------------------------------------------------------------
 function renderBoard() {
-  els.board.innerHTML = "";
+  const frag = document.createDocumentFragment();
   const lastMove = state.session?.last_move;
-  const legalSet = new Set(state.legalMoves.map(c => `${c.x},${c.y}`));
+  const legalSet = new Set(state.legalMoves.map((c) => `${c.x},${c.y}`));
 
   for (let vy = 0; vy < BOARD_H; vy++) {
     for (let vx = 0; vx < BOARD_W; vx++) {
@@ -88,38 +154,32 @@ function renderBoard() {
       cell.dataset.x = String(real.x);
       cell.dataset.y = String(real.y);
 
-      // Last-move highlights
       if (lastMove) {
-        if (real.x === lastMove.from.x && real.y === lastMove.from.y) {
-          cell.classList.add("last-from");
-        }
-        if (real.x === lastMove.to.x && real.y === lastMove.to.y) {
-          cell.classList.add("last-to");
-        }
+        if (real.x === lastMove.from.x && real.y === lastMove.from.y) cell.classList.add("last-from");
+        if (real.x === lastMove.to.x && real.y === lastMove.to.y) cell.classList.add("last-to");
       }
 
-      // Legal-move hints
-      const key = `${real.x},${real.y}`;
-      if (legalSet.has(key)) {
+      if (legalSet.has(`${real.x},${real.y}`)) {
         cell.classList.add("legal-target");
         const target = pieceAt(real.x, real.y);
         if (target && target.side !== state.selectedPiece?.side) {
           cell.classList.add("capture-target");
         }
-        cell.addEventListener("click", () => onLegalCellClick(real));
+        cell.addEventListener("click", (e) => {
+          e.stopPropagation();
+          onLegalCellClick(real);
+        });
       }
 
-      // Place piece
       const piece = pieceAt(real.x, real.y);
       if (piece) {
         const node = document.createElement("div");
         node.className = `piece ${piece.side}`;
         node.dataset.pieceId = piece.id;
         node.textContent = piece.label;
-        node.title = `${piece.side} ${piece.kind} at ${cellName(real)}`;
-        if (state.selectedPiece?.id === piece.id) {
-          node.classList.add("selected");
-        }
+        node.title = `${piece.side} ${piece.kind} @ ${cellName(real)}`;
+        if (state.selectedPiece?.id === piece.id) node.classList.add("selected");
+        if (canSelect(piece)) node.classList.add("movable");
         node.addEventListener("click", (e) => {
           e.stopPropagation();
           onPieceClick(piece);
@@ -127,58 +187,53 @@ function renderBoard() {
         cell.appendChild(node);
       }
 
-      els.board.appendChild(cell);
+      frag.appendChild(cell);
     }
   }
+  els.board.replaceChildren(frag);
 }
 
 // ---------------------------------------------------------------------------
-// Piece selection & legal moves
+// Selection
 // ---------------------------------------------------------------------------
 async function onPieceClick(piece) {
-  // Deselect if same piece clicked again
+  // Clicking an enemy piece on a legal target square means "capture it".
+  if (state.selectedPiece && state.legalMoves.some((c) => c.x === piece.x && c.y === piece.y)) {
+    onLegalCellClick({ x: piece.x, y: piece.y });
+    return;
+  }
   if (state.selectedPiece?.id === piece.id) {
     clearSelection();
     return;
   }
+  if (!canSelect(piece)) {
+    showToast(`Đang là lượt của ${sideToMove() === "red" ? "đỏ" : "đen"}.`, "warn");
+    return;
+  }
+
   state.selectedPiece = piece;
   state.legalMoves = [];
-  renderBoard(); // show selected ring immediately
+  renderBoard();
 
-  try {
-    const res = await fetch(
-      `/api/sessions/${encodeURIComponent(sessionID)}/legal-moves?piece_id=${encodeURIComponent(piece.id)}`
-    );
-    if (res.ok) {
-      const data = await res.json();
-      state.legalMoves = data.legal_moves || [];
-    }
-  } catch (_) {
-    /* ignore */
+  const data = await request(`/legal-moves?piece_id=${encodeURIComponent(piece.id)}`);
+  if (data && state.selectedPiece?.id === piece.id) {
+    state.legalMoves = data.legal_moves || [];
+    if (state.legalMoves.length === 0) showToast("Quân này không có nước đi hợp lệ.", "warn");
   }
   renderBoard();
 }
 
 async function onLegalCellClick(to) {
-  if (!state.selectedPiece) return;
-  const req = {
-    actor: state.session.turn,
-    piece_id: state.selectedPiece.id,
-    from: { x: state.selectedPiece.x, y: state.selectedPiece.y },
-    to,
-  };
+  const piece = state.selectedPiece;
+  if (!piece) return;
   clearSelection();
-  try {
-    const res = await fetch(
-      `/api/sessions/${encodeURIComponent(sessionID)}/moves`,
-      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req) }
-    );
-    if (!res.ok) {
-      const err = await res.json();
-      console.warn("Move rejected:", err.error);
-    }
-    // The SSE stream will update the board; no need to re-render here.
-  } catch (_) { /* ignore */ }
+  await request("/moves", jsonPost({
+    actor: state.session.turn,
+    piece_id: piece.id,
+    from: { x: piece.x, y: piece.y },
+    to,
+  }));
+  // The SSE stream delivers the new state; nothing to render here.
 }
 
 function clearSelection() {
@@ -187,23 +242,19 @@ function clearSelection() {
   renderBoard();
 }
 
-// Click board background to deselect
-els.board.addEventListener("click", () => clearSelection());
+els.board.addEventListener("click", clearSelection);
 
 // ---------------------------------------------------------------------------
 // Session rendering
 // ---------------------------------------------------------------------------
 function renderSession(session) {
+  const previous = state.session;
   state.session = session;
 
-  // Status pill
-  const sv = session.status;
-  els.liveStatus.textContent = "connected";
-  els.liveStatus.dataset.v = "connected";
   els.turnStatus.textContent = session.turn === "ai" ? "AI thinking" : "player moving";
-  els.gameStatus.textContent = sv;
+  els.gameStatus.textContent = session.status;
+  els.gameStatus.dataset.status = session.status;
 
-  // Last move info
   if (session.last_move) {
     els.lastMotion.textContent =
       `${session.last_move.actor}: ${cellName(session.last_move.from)} → ${cellName(session.last_move.to)}`;
@@ -213,17 +264,26 @@ function renderSession(session) {
     els.motionPathText.textContent = "Waiting for movement data.";
   }
 
-  // Alert banner
-  updateAlertBanner(sv, session.winner);
+  // Reflect server-side settings without clobbering an in-progress edit.
+  if (document.activeElement !== els.difficulty) els.difficulty.value = String(session.difficulty);
+  els.autoAI.checked = Boolean(session.auto_ai);
+  els.aiMoveBtn.disabled = session.turn !== "ai" || isOver(session);
+  els.resignBtn.disabled = isOver(session);
 
-  // Game-over modal
-  if ((sv === "checkmate" || sv === "stalemate") && !state.gameOver) {
+  updateAlertBanner(session);
+
+  if (isOver(session) && !state.gameOver) {
     state.gameOver = true;
-    showGameOverModal(sv, session.winner);
+    clearSelection();
+    showGameOverModal(session);
   }
-  if (sv === "waiting" || sv === "playing") {
+  if (!isOver(session)) {
     state.gameOver = false;
     els.gameOverModal.classList.remove("visible");
+  }
+  // A reset rewinds the move counter; re-arm the animation guard.
+  if (previous && session.moves.length < previous.moves.length) {
+    state.lastAnimatedMoveId = 0;
   }
 
   renderBoard();
@@ -231,50 +291,68 @@ function renderSession(session) {
   renderTimeline();
 
   if (session.last_move && session.last_move.id > state.lastAnimatedMoveId) {
-    animateMove(session.last_move);
     state.lastAnimatedMoveId = session.last_move.id;
+    animateMove(session.last_move);
   }
 }
 
-function updateAlertBanner(status, winner) {
+function isOver(session) {
+  return ["checkmate", "stalemate", "draw"].includes(session.status);
+}
+
+function winnerLabel(winner) {
+  return winner === "player" ? "Người chơi" : "AI";
+}
+
+function updateAlertBanner(session) {
   const b = els.alertBanner;
   b.className = "alert-banner";
   b.textContent = "";
 
-  if (status === "check") {
-    b.classList.add("visible", "check");
-    b.textContent = "⚠️  CHIẾU TƯỚNG — Tướng đang bị chiếu!";
-  } else if (status === "checkmate") {
-    b.classList.add("visible", "checkmate");
-    b.textContent = `🏆  CHIẾU HẾT — ${winner === "player" ? "Người chơi" : "AI"} chiến thắng!`;
-  } else if (status === "stalemate") {
-    b.classList.add("visible", "stalemate");
-    b.textContent = "🤝  HÒA — Không còn nước hợp lệ (stalemate)!";
+  switch (session.status) {
+    case "check":
+      b.classList.add("visible", "check");
+      b.textContent = "⚠️  CHIẾU TƯỚNG — Tướng đang bị chiếu!";
+      break;
+    case "checkmate":
+      b.classList.add("visible", "checkmate");
+      b.textContent = `🏆  CHIẾU HẾT — ${winnerLabel(session.winner)} chiến thắng!`;
+      break;
+    case "stalemate":
+      // In Xiangqi, unlike Western chess, a side with no legal move loses.
+      b.classList.add("visible", "checkmate");
+      b.textContent = `🏆  HẾT NƯỚC ĐI — ${winnerLabel(session.winner)} chiến thắng!`;
+      break;
+    case "draw":
+      b.classList.add("visible", "stalemate");
+      b.textContent = `🤝  HÒA — ${DRAW_REASONS[session.draw_reason] || session.draw_reason}.`;
+      break;
   }
 }
 
-function showGameOverModal(status, winner) {
-  if (status === "checkmate") {
-    els.modalIcon.textContent = winner === "player" ? "🏆" : "🤖";
-    els.modalTitle.textContent = "Chiếu hết!";
-    els.modalBody.textContent =
-      winner === "player"
-        ? "Chúc mừng! Người chơi đã chiến thắng ván cờ."
-        : "AI đã thắng ván cờ này. Thử lại nhé!";
-  } else {
+function showGameOverModal(session) {
+  if (session.status === "draw") {
     els.modalIcon.textContent = "🤝";
     els.modalTitle.textContent = "Hòa cờ!";
-    els.modalBody.textContent = "Không còn nước hợp lệ nào. Ván cờ kết thúc hòa.";
+    els.modalBody.textContent =
+      `Ván cờ kết thúc hòa do ${DRAW_REASONS[session.draw_reason] || session.draw_reason}.`;
+  } else {
+    const playerWon = session.winner === "player";
+    els.modalIcon.textContent = playerWon ? "🏆" : "🤖";
+    els.modalTitle.textContent = session.status === "checkmate" ? "Chiếu hết!" : "Hết nước đi!";
+    els.modalBody.textContent = playerWon
+      ? "Chúc mừng! Người chơi đã chiến thắng ván cờ."
+      : "AI đã thắng ván cờ này. Thử lại nhé!";
   }
   els.gameOverModal.classList.add("visible");
 }
 
 // ---------------------------------------------------------------------------
-// Captured pieces
+// Panels
 // ---------------------------------------------------------------------------
 function renderCaptured() {
-  const dead = state.session.pieces.filter(p => !p.alive);
-  els.miniMap.innerHTML = "";
+  const dead = state.session.pieces.filter((p) => !p.alive);
+  const frag = document.createDocumentFragment();
   const slots = Math.max(8, dead.length);
   for (let i = 0; i < slots; i++) {
     const slot = document.createElement("div");
@@ -284,111 +362,124 @@ function renderCaptured() {
       slot.classList.add(dead[i].side);
       slot.title = `${dead[i].side} ${dead[i].kind}`;
     }
-    els.miniMap.appendChild(slot);
+    frag.appendChild(slot);
   }
+  els.miniMap.replaceChildren(frag);
 }
 
-// ---------------------------------------------------------------------------
-// Move timeline
-// ---------------------------------------------------------------------------
 function renderTimeline() {
   const moves = [...state.session.moves].reverse();
-  els.timeline.innerHTML = "";
   if (moves.length === 0) {
     const empty = document.createElement("li");
-    empty.innerHTML = "<strong>Chưa có nước đi</strong><span>Nhấn Demo hoặc kết nối bàn cờ thật.</span>";
-    els.timeline.appendChild(empty);
+    const title = document.createElement("strong");
+    title.textContent = "Chưa có nước đi";
+    const hint = document.createElement("span");
+    hint.textContent = "Nhấn Demo hoặc kết nối bàn cờ thật.";
+    empty.append(title, hint);
+    els.timeline.replaceChildren(empty);
     return;
   }
+
+  const frag = document.createDocumentFragment();
   for (const move of moves) {
     const item = document.createElement("li");
     item.className = move.actor;
-    const capture = move.captured ? ` · ăn ${move.captured}` : "";
-    item.innerHTML = `
-      <strong>#${move.id} ${move.actor.toUpperCase()} · ${cellName(move.from)} → ${cellName(move.to)}</strong>
-      <span>${move.note || "Nước đi hợp lệ"}${capture}</span>
-    `;
-    els.timeline.appendChild(item);
+
+    const title = document.createElement("strong");
+    title.textContent =
+      `#${move.id} ${move.actor.toUpperCase()} · ${cellName(move.from)} → ${cellName(move.to)}`;
+
+    const detail = document.createElement("span");
+    detail.textContent = move.note || "Nước đi hợp lệ";
+    if (move.captured) detail.textContent += ` · ăn ${move.captured}`;
+
+    item.append(title, detail);
+    frag.appendChild(item);
   }
+  els.timeline.replaceChildren(frag);
 }
 
 // ---------------------------------------------------------------------------
-// Ghost-piece animation
+// Animation
 // ---------------------------------------------------------------------------
+const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 function cellCenter(cell) {
   const view = cellToView(cell);
   const frame = document.querySelector(".board-frame");
   const boardRect = els.board.getBoundingClientRect();
   const frameRect = frame.getBoundingClientRect();
-  const cellW = boardRect.width / BOARD_W;
-  const cellH = boardRect.height / BOARD_H;
   return {
-    left: boardRect.left - frameRect.left + (view.x + 0.5) * cellW,
-    top:  boardRect.top  - frameRect.top  + (view.y + 0.5) * cellH,
+    left: boardRect.left - frameRect.left + (view.x + 0.5) * (boardRect.width / BOARD_W),
+    top:  boardRect.top - frameRect.top + (view.y + 0.5) * (boardRect.height / BOARD_H),
   };
 }
 
 async function animateMove(move) {
-  const piece = state.session.pieces.find(p => p.id === move.piece_id);
+  if (prefersReducedMotion) return;
+  const piece = state.session.pieces.find((p) => p.id === move.piece_id);
   if (!piece) return;
 
-  const pieceNode = document.querySelector(`[data-piece-id="${move.piece_id}"]`);
+  const pieceNode = document.querySelector(`[data-piece-id="${CSS.escape(move.piece_id)}"]`);
   if (pieceNode) pieceNode.classList.add("moving");
 
   els.ghost.className = `ghost-piece ${piece.side}`;
   els.ghost.textContent = piece.label;
   const start = cellCenter(move.from);
   els.ghost.style.left = `${start.left}px`;
-  els.ghost.style.top  = `${start.top}px`;
+  els.ghost.style.top = `${start.top}px`;
   els.ghost.classList.remove("hidden");
+
+  // Spread the gantry's travel time evenly across the waypoints so the
+  // animation length matches the move regardless of how many legs it has.
+  const legs = Math.max(1, move.path.length - 1);
+  const perLeg = Math.min(470, 1200 / legs);
 
   await wait(40);
   for (const cell of move.path.slice(1)) {
     const pt = cellCenter(cell);
     els.ghost.style.left = `${pt.left}px`;
-    els.ghost.style.top  = `${pt.top}px`;
-    await wait(470);
+    els.ghost.style.top = `${pt.top}px`;
+    await wait(perLeg);
   }
   await wait(100);
   els.ghost.classList.add("hidden");
   if (pieceNode) pieceNode.classList.remove("moving");
 }
 
-function wait(ms) {
-  return new Promise(resolve => window.setTimeout(resolve, ms));
-}
+const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 // ---------------------------------------------------------------------------
-// API calls
+// Live connection
 // ---------------------------------------------------------------------------
+function setLive(text) {
+  els.liveStatus.textContent = text;
+  els.liveStatus.dataset.v = text;
+}
+
 async function fetchSession() {
-  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionID)}`);
-  if (!res.ok) throw new Error("cannot fetch session");
+  const res = await fetch(api(""));
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   renderSession(await res.json());
 }
 
 function connectEvents() {
-  const events = new EventSource(`/api/sessions/${encodeURIComponent(sessionID)}/events`);
-  events.onopen = () => {
-    els.liveStatus.textContent = "connected";
-    els.liveStatus.dataset.v = "connected";
-  };
-  events.onerror = () => {
-    els.liveStatus.textContent = "reconnecting";
-    els.liveStatus.dataset.v = "reconnecting";
-  };
-  events.onmessage = event => {
+  const events = new EventSource(api("/events"));
+  events.onopen = () => setLive("connected");
+  events.onerror = () => setLive("reconnecting");
+  events.onmessage = (event) => {
+    setLive("connected");
     const msg = JSON.parse(event.data);
     if (msg.session) renderSession(msg.session);
   };
 }
 
 // ---------------------------------------------------------------------------
-// Button handlers
+// Controls
 // ---------------------------------------------------------------------------
-document.querySelectorAll("[data-perspective]").forEach(btn => {
+document.querySelectorAll("[data-perspective]").forEach((btn) => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll("[data-perspective]").forEach(b => {
+    document.querySelectorAll("[data-perspective]").forEach((b) => {
       b.classList.remove("active");
       b.setAttribute("aria-selected", "false");
     });
@@ -399,71 +490,78 @@ document.querySelectorAll("[data-perspective]").forEach(btn => {
   });
 });
 
-els.demoBtn.addEventListener("click", async () => {
-  await fetch(`/api/sessions/${encodeURIComponent(sessionID)}/demo-step`, { method: "POST" });
+async function withBusy(button, label, fn) {
+  const original = button.innerHTML;
+  button.disabled = true;
+  button.textContent = label;
+  try {
+    await fn();
+  } finally {
+    button.innerHTML = original;
+    button.disabled = false;
+  }
+}
+
+async function playAI() {
+  const body = await request("/ai-move", { method: "POST" });
+  if (body?.search) {
+    els.engineInfo.textContent =
+      `depth ${body.search.depth} · ${body.search.nodes.toLocaleString()} nodes · ${body.search.took_ms} ms · eval ${body.search.score}`;
+  }
+}
+
+els.aiMoveBtn.addEventListener("click", () => {
+  withBusy(els.aiMoveBtn, "⟳ Thinking…", playAI);
 });
 
-els.resetBtn.addEventListener("click", async () => {
+async function resetGame() {
   state.lastAnimatedMoveId = 0;
   state.gameOver = false;
   clearSelection();
   els.alertBanner.className = "alert-banner";
   els.gameOverModal.classList.remove("visible");
-  await fetch(`/api/sessions/${encodeURIComponent(sessionID)}/reset`, { method: "POST" });
+  els.engineInfo.textContent = "—";
+  await request("/reset", { method: "POST" });
+}
+
+els.resetBtn.addEventListener("click", resetGame);
+els.modalResetBtn.addEventListener("click", resetGame);
+els.modalCloseBtn.addEventListener("click", () => els.gameOverModal.classList.remove("visible"));
+
+els.resignBtn.addEventListener("click", async () => {
+  await request("/resign", jsonPost({ actor: "player" }));
+});
+
+els.difficulty.addEventListener("change", async () => {
+  const difficulty = Number(els.difficulty.value);
+  if (await request("/config", jsonPost({ difficulty }))) {
+    showToast(`Độ khó: ${els.difficulty.selectedOptions[0].textContent}`, "info");
+  }
+});
+
+els.autoAI.addEventListener("change", async () => {
+  const auto_ai = els.autoAI.checked;
+  if (await request("/config", jsonPost({ auto_ai }))) {
+    showToast(auto_ai ? "AI sẽ tự động đi." : "AI chờ bạn bấm nút.", "info");
+  }
 });
 
 els.copyLinkBtn.addEventListener("click", async () => {
-  await navigator.clipboard.writeText(window.location.href);
-  els.copyLinkBtn.textContent = "✓";
-  window.setTimeout(() => {
-    els.copyLinkBtn.innerHTML = '<span aria-hidden="true">↗</span>';
-  }, 900);
-});
-
-els.sessionsBtn.addEventListener("click", () => {
-  window.location.href = "/sessions";
-});
-
-els.modalResetBtn.addEventListener("click", async () => {
-  state.lastAnimatedMoveId = 0;
-  state.gameOver = false;
-  clearSelection();
-  els.alertBanner.className = "alert-banner";
-  els.gameOverModal.classList.remove("visible");
-  await fetch(`/api/sessions/${encodeURIComponent(sessionID)}/reset`, { method: "POST" });
-});
-
-els.modalCloseBtn.addEventListener("click", () => {
-  els.gameOverModal.classList.remove("visible");
-});
-
-els.aiMoveBtn.addEventListener("click", async () => {
-  if (state.aiThinking) return;
-  state.aiThinking = true;
-  els.aiMoveBtn.disabled = true;
-  els.aiMoveBtn.innerHTML = '<span aria-hidden="true" style="animation:spin 0.8s linear infinite;display:inline-block">⟳</span> Thinking…';
   try {
-    const res = await fetch(
-      `/api/sessions/${encodeURIComponent(sessionID)}/ai-move`,
-      { method: "POST" }
-    );
-    if (!res.ok) {
-      const err = await res.json();
-      console.warn("AI move failed:", err.error);
-    }
-    // SSE stream will update the board automatically.
-  } catch (_) { /* ignore */ } finally {
-    state.aiThinking = false;
-    els.aiMoveBtn.disabled = false;
-    els.aiMoveBtn.innerHTML = '<span aria-hidden="true">🤖</span> AI Move';
+    await navigator.clipboard.writeText(window.location.href);
+    showToast("Đã sao chép liên kết phiên.", "info");
+  } catch {
+    showToast("Trình duyệt chặn clipboard — hãy sao chép từ thanh địa chỉ.", "warn");
   }
 });
+
+els.sessionsBtn.addEventListener("click", () => { window.location.href = "/sessions"; });
 
 // ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
-fetchSession().catch(() => {
-  els.liveStatus.textContent = "offline";
-  els.liveStatus.dataset.v = "offline";
+fetchSession().catch((err) => {
+  setLive("offline");
+  showToast(`Không tải được phiên: ${err.message}`, "error");
 });
 connectEvents();

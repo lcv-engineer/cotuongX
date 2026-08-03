@@ -430,3 +430,95 @@ h1 { font-size: clamp(26px, 4vw, 44px); line-height: 1.05; }
   .board-svg { inset: 22px; width: calc(100% - 44px); height: calc(100% - 44px); }
   .board    { inset: 22px; width: calc(100% - 44px); height: calc(100% - 44px); }
 }
+
+/* ── Engine controls ─────────────────────────────────────────────────── */
+.field {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.field label {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.field select {
+  font: inherit;
+  min-height: 38px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(30, 35, 41, 0.18);
+  background: var(--white);
+  color: var(--ink);
+}
+.field select:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+.field.checkbox {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 9px;
+}
+.field.checkbox label {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.field.checkbox input { width: 16px; height: 16px; accent-color: var(--blue); }
+
+.engine-info {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+
+button.danger { color: var(--red); }
+button.danger:hover:not(:disabled) { border-color: rgba(201, 47, 38, 0.5); background: #fff5f4; }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* Pieces the side on turn is allowed to pick up */
+.piece.movable { cursor: pointer; }
+.piece.movable:hover { transform: translate(-50%, -50%) scale(1.06); }
+
+/* Status pill colouring driven by the server's status field */
+#gameStatus[data-status="draw"]      { color: var(--blue); }
+#gameStatus[data-status="stalemate"] { color: var(--red); }
+
+/* ── Toast ───────────────────────────────────────────────────────────── */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translate(-50%, 16px);
+  max-width: min(92vw, 460px);
+  padding: 11px 18px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  z-index: 60;
+}
+.toast.visible { opacity: 1; transform: translate(-50%, 0); }
+.toast.error   { background: var(--red); }
+.toast.warn    { background: var(--amber); }
+.toast.info    { background: var(--blue); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -17,8 +17,8 @@
       <h2 id="modalTitle">Ván cờ kết thúc</h2>
       <p id="modalBody">Chúc mừng người chiến thắng!</p>
       <div class="modal-actions">
-        <button id="modalResetBtn" class="primary">↺ Ván mới</button>
-        <button id="modalCloseBtn">Xem lại bàn cờ</button>
+        <button id="modalResetBtn" type="button" class="primary">↺ Ván mới</button>
+        <button id="modalCloseBtn" type="button">Xem lại bàn cờ</button>
       </div>
     </div>
   </div>
@@ -31,20 +31,20 @@
         <h1>Session <span id="sessionTitle">demo</span></h1>
       </div>
       <div class="actions">
-        <button id="sessionsBtn" title="Browse all sessions" aria-label="Browse sessions">
+        <button id="sessionsBtn" type="button" title="Browse all sessions" aria-label="Browse sessions">
           <span aria-hidden="true">☰</span> Sessions
         </button>
-        <button id="copyLinkBtn" title="Copy viewer link" aria-label="Copy viewer link">
+        <button id="copyLinkBtn" type="button" title="Copy viewer link" aria-label="Copy viewer link">
           <span aria-hidden="true">↗</span>
         </button>
-        <button id="resetBtn" title="Reset board" aria-label="Reset board">
+        <button id="resignBtn" type="button" class="danger" title="Resign the game">
+          <span aria-hidden="true">🏳</span> Xin thua
+        </button>
+        <button id="resetBtn" type="button" title="Reset board" aria-label="Reset board">
           <span aria-hidden="true">↺</span>
         </button>
-        <button id="aiMoveBtn" title="Let AI pick one random legal move" aria-label="AI move">
+        <button id="aiMoveBtn" type="button" class="primary" title="Let the engine play the AI's move">
           <span aria-hidden="true">🤖</span> AI Move
-        </button>
-        <button id="demoBtn" class="primary" title="Play next demo move">
-          <span aria-hidden="true">▶</span> Demo
         </button>
       </div>
     </section>
@@ -81,9 +81,29 @@
           <p>Watch from either side of the physical board.</p>
         </div>
         <div class="segmented" role="tablist" aria-label="Perspective">
-          <button class="active" data-perspective="player" role="tab" aria-selected="true">Player (Red)</button>
-          <button data-perspective="ai" role="tab" aria-selected="false">AI (Black)</button>
+          <button type="button" class="active" data-perspective="player" role="tab" aria-selected="true">Player (Red)</button>
+          <button type="button" data-perspective="ai" role="tab" aria-selected="false">AI (Black)</button>
         </div>
+
+        <div class="panel-head compact">
+          <h2>Engine</h2>
+          <p>Độ sâu tìm kiếm của đối thủ máy.</p>
+        </div>
+        <div class="field">
+          <label for="difficulty">Độ khó</label>
+          <select id="difficulty">
+            <option value="0">Ngẫu nhiên (test phần cứng)</option>
+            <option value="2">Dễ · depth 2</option>
+            <option value="4">Thường · depth 4</option>
+            <option value="6">Khó · depth 6</option>
+          </select>
+        </div>
+        <div class="field checkbox">
+          <input type="checkbox" id="autoAI">
+          <label for="autoAI">AI tự động đi sau nước của bạn</label>
+        </div>
+        <p class="engine-info" id="engineInfo">—</p>
+
         <div class="mini-map" id="miniMap" aria-label="Captured pieces"></div>
         <div class="panel-head compact">
           <h2>Motion Path</h2>
@@ -189,6 +209,9 @@
       </aside>
     </section>
   </main>
+
+  <!-- Transient feedback for rejected moves and network errors -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="/static/app.js"></script>
 </body>
